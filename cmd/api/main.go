@@ -18,6 +18,7 @@ import (
 	"github.com/bellala2/TiketEvent/internal/database"
 	"github.com/bellala2/TiketEvent/internal/handler"
 	"github.com/bellala2/TiketEvent/internal/middleware"
+	"github.com/bellala2/TiketEvent/internal/model"
 	"github.com/bellala2/TiketEvent/internal/repository"
 	"github.com/bellala2/TiketEvent/internal/response"
 	"github.com/bellala2/TiketEvent/internal/service"
@@ -49,16 +50,34 @@ func run() error {
 	clk := clock.System{}
 	tokens := service.NewTokenManager(cfg.JWTSecret, time.Hour, clk)
 
+	txManager := repository.NewTxManager(db)
 	userRepo := repository.NewUserRepository(db)
-	authSvc := service.NewAuthService(userRepo, tokens)
+	eventRepo := repository.NewEventRepository(db)
+	orderRepo := repository.NewOrderRepository(db)
+	auditRepo := repository.NewAuditRepository(db)
 
-	  
+	
+	authSvc := service.NewAuthService(userRepo, tokens)
+	accountSvc := service.NewAccountService(userRepo) 
+	eventSvc := service.NewEventService(eventRepo, orderRepo, auditRepo, txManager, clk)
+
+	auditSvc := service.NewAuditService(auditRepo)
+	accountHandler := handler.NewAccountHandler(accountSvc)
+
 	if err := authSvc.EnsureAdmin(ctx, cfg.AdminEmail, cfg.AdminPassword); err != nil {
 		return fmt.Errorf("gagal seed admin: %w", err)
 	}
 
 	healthHandler := handler.NewHealthHandler(db, cfg.ImportQueueSize)
 	authHandler := handler.NewAuthHandler(authSvc)
+	eventHandler := handler.NewEventHandler(eventSvc)
+	auditHandler := handler.NewAuditHandler(auditSvc)
+
+	// ---- Middleware yang dipakai ulang di banyak route ----
+	authRequired := middleware.Authenticate(tokens)
+	authOptional := middleware.OptionalAuthenticate(tokens)
+	adminOnly := middleware.RequireRole(model.RoleAdmin)
+	customerOnly := middleware.RequireRole(model.RoleCustomer)
 
 	// ---- Routing ----
 	r := chi.NewRouter()
@@ -72,8 +91,29 @@ func run() error {
 		r.Route("/auth", func(r chi.Router) {
 			r.Post("/register", authHandler.Register)
 			r.Post("/login", authHandler.Login)
-			r.With(middleware.Authenticate(tokens)).Get("/me", authHandler.Me)
+			r.With(authRequired).Get("/me", authHandler.Me)
 		})
+
+		r.Route("/events", func(r chi.Router) {
+			r.With(authOptional).Get("/", eventHandler.List)
+			r.With(authRequired, adminOnly).Post("/", eventHandler.Create)
+
+			r.Route("/{id}", func(r chi.Router) {
+				r.With(authOptional).Get("/", eventHandler.Get)
+				r.With(authRequired, adminOnly).Put("/", eventHandler.Update)
+				r.With(authRequired, adminOnly).Patch("/publish", eventHandler.Publish)
+				r.With(authRequired, adminOnly).Patch("/cancel", eventHandler.Cancel)
+			})
+		})
+
+		r.With(authRequired, adminOnly).Get("/audit-logs", auditHandler.List)
+		r.Route("/users/me", func(r chi.Router) {
+	r.Use(authRequired, customerOnly) // berlaku untuk semua route di dalam blok ini
+	r.Put("/", accountHandler.UpdateProfile)
+	r.Patch("/password", accountHandler.ChangePassword)
+	r.Delete("/", accountHandler.Delete)
+})
+
 	})
 
 	srv := &http.Server{
