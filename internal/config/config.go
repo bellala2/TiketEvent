@@ -26,7 +26,7 @@ func Load() (*Config, error) {
 	_ = godotenv.Load()
 
 	cfg := &Config{
-		Port:            getEnv("PORT", "8080"),
+		Port:            getEnv("PORT", "8000"),
 		DatabaseURL:     os.Getenv("DATABASE_URL"),
 		JWTSecret:       os.Getenv("JWT_SECRET"),
 		AdminEmail:      os.Getenv("ADMIN_EMAIL"),

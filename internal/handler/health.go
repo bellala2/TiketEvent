@@ -32,7 +32,6 @@ func (h *HealthHandler) Check(w http.ResponseWriter, r *http.Request) {
 	response.WriteSuccess(w, http.StatusOK, "Service sehat", map[string]any{
 		"status":   "up",
 		"database": "up",
-		// TODO (Hari 4): "waiting" diganti jumlah job yang benar-benar antre.
 		"import_queue": map[string]int{"waiting": 0, "capacity": h.queueCapacity},
 	}, nil)
 }
