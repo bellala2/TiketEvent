@@ -58,7 +58,7 @@ func Authenticate(tokens TokenParser) func(http.Handler) http.Handler {
 	}
 }
 
-//baru
+// baru
 // OptionalAuthenticate: untuk endpoint yang terbuka untuk publik tapi
 // tampil berbeda bagi admin (mis. GET /events).
 //   - Tanpa header Authorization -> lanjut sebagai publik (tanpa identitas).
@@ -81,7 +81,6 @@ func OptionalAuthenticate(tokens TokenParser) func(http.Handler) http.Handler {
 		})
 	}
 }
-
 
 func RequireRole(roles ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
