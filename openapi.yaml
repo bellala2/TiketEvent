@@ -1,0 +1,542 @@
+swagger: "2.0"
+info:
+  title: TiketEvent API
+  description: Dokumentasi REST API untuk sistem pemesanan tiket event.
+  version: "1.0.0"
+
+securityDefinitions:
+  BearerAuth:
+    type: apiKey
+    name: Authorization
+    in: header
+    description: "Masukkan token JWT dengan format: Bearer <token>"
+
+paths:
+  # ==================== HEALTH ====================
+  /health:
+    get:
+      summary: Cek kesehatan server & database
+      tags:
+        - System
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: Server sehat
+          schema:
+            type: object
+
+  # ==================== AUTH ====================
+  /api/v1/auth/register:
+    post:
+      summary: Registrasi pengguna baru
+      tags:
+        - Auth
+      consumes:
+        - application/json
+      produces:
+        - application/json
+      parameters:
+        - name: request
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/RegisterRequest'
+      responses:
+        "201":
+          description: Registrasi berhasil
+          schema:
+            type: object
+        "400":
+          description: Input tidak valid
+
+  /api/v1/auth/login:
+    post:
+      summary: Login pengguna
+      description: Masuk ke sistem menggunakan email dan password untuk mendapatkan token JWT
+      tags:
+        - Auth
+      consumes:
+        - application/json
+      produces:
+        - application/json
+      parameters:
+        - name: request
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/LoginRequest'
+      responses:
+        "200":
+          description: Login berhasil
+          schema:
+            type: object
+        "401":
+          description: Email atau password salah
+
+  /api/v1/auth/me:
+    get:
+      summary: Ambil profil pengguna yang sedang login
+      tags:
+        - Auth
+      security:
+        - BearerAuth: []
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: Data profil pengguna
+          schema:
+            type: object
+        "401":
+          description: Unauthorized
+
+  # ==================== EVENTS ====================
+  /api/v1/events:
+    get:
+      summary: Ambil daftar semua event
+      tags:
+        - Events
+      security:
+        - BearerAuth: []
+        - {}
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: Daftar event berhasil diambil
+          schema:
+            type: object
+
+    post:
+      summary: Buat event baru (Admin)
+      tags:
+        - Events
+      security:
+        - BearerAuth: []
+      consumes:
+        - application/json
+      produces:
+        - application/json
+      parameters:
+        - name: request
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/EventRequest'
+      responses:
+        "201":
+          description: Event berhasil dibuat
+          schema:
+            type: object
+        "401":
+          description: Unauthorized
+        "403":
+          description: Khusus Admin
+
+  /api/v1/events/import:
+    post:
+      summary: Import event massal via file CSV (Admin)
+      description: Mengunggah file CSV daftar event (maksimal ukuran 5 MB). Proses berjalan di latar belakang dan mengembalikan ID job untuk dipantau.
+      tags:
+        - Events
+      security:
+        - BearerAuth: []
+      consumes:
+        - multipart/form-data
+      produces:
+        - application/json
+      parameters:
+        - name: file
+          in: formData
+          type: file
+          required: true
+          description: File CSV daftar event (maksimal 5 MB)
+      responses:
+        "202":
+          description: File diterima dan masuk antrean
+          schema:
+            type: object
+        "400":
+          description: Validasi gagal (file kosong, format salah, atau melebihi 5 MB)
+          schema:
+            type: object
+        "401":
+          description: Unauthorized
+        "403":
+          description: Khusus Admin
+
+  /api/v1/events/{id}:
+    get:
+      summary: Detail event berdasarkan ID
+      tags:
+        - Events
+      security:
+        - BearerAuth: []
+        - {}
+      produces:
+        - application/json
+      parameters:
+        - name: id
+          in: path
+          type: string
+          required: true
+          description: ID Event
+      responses:
+        "200":
+          description: Detail event
+          schema:
+            type: object
+        "404":
+          description: Event tidak ditemukan
+
+    put:
+      summary: Update data event (Admin)
+      tags:
+        - Events
+      security:
+        - BearerAuth: []
+      consumes:
+        - application/json
+      produces:
+        - application/json
+      parameters:
+        - name: id
+          in: path
+          type: string
+          required: true
+        - name: request
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/EventRequest'
+      responses:
+        "200":
+          description: Event berhasil diupdate
+          schema:
+            type: object
+
+  /api/v1/events/{id}/publish:
+    patch:
+      summary: Publikasikan event (Admin)
+      tags:
+        - Events
+      security:
+        - BearerAuth: []
+      produces:
+        - application/json
+      parameters:
+        - name: id
+          in: path
+          type: string
+          required: true
+      responses:
+        "200":
+          description: Event berhasil dipublish
+          schema:
+            type: object
+
+  /api/v1/events/{id}/cancel:
+    patch:
+      summary: Batalkan event (Admin)
+      tags:
+        - Events
+      security:
+        - BearerAuth: []
+      produces:
+        - application/json
+      parameters:
+        - name: id
+          in: path
+          type: string
+          required: true
+      responses:
+        "200":
+          description: Event dibatalkan
+          schema:
+            type: object
+
+  # ==================== ORDERS ====================
+  /api/v1/orders:
+    get:
+      summary: Ambil daftar pesanan tiket
+      tags:
+        - Orders
+      security:
+        - BearerAuth: []
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: Daftar pesanan
+          schema:
+            type: object
+
+    post:
+      summary: Buat pesanan tiket baru (Customer)
+      tags:
+        - Orders
+      security:
+        - BearerAuth: []
+      consumes:
+        - application/json
+      produces:
+        - application/json
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          type: string
+          required: false
+          description: Kunci unik untuk mencegah duplikasi order
+        - name: request
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/OrderRequest'
+      responses:
+        "201":
+          description: Pesanan berhasil dibuat
+          schema:
+            type: object
+
+  /api/v1/orders/{id}:
+    get:
+      summary: Detail pesanan berdasarkan ID
+      tags:
+        - Orders
+      security:
+        - BearerAuth: []
+      produces:
+        - application/json
+      parameters:
+        - name: id
+          in: path
+          type: string
+          required: true
+      responses:
+        "200":
+          description: Detail pesanan
+          schema:
+            type: object
+
+  /api/v1/orders/{id}/pay:
+    post:
+      summary: Bayar pesanan tiket (Customer)
+      tags:
+        - Orders
+      security:
+        - BearerAuth: []
+      produces:
+        - application/json
+      parameters:
+        - name: id
+          in: path
+          type: string
+          required: true
+      responses:
+        "200":
+          description: Pembayaran berhasil
+          schema:
+            type: object
+
+  /api/v1/orders/{id}/cancel:
+    post:
+      summary: Batalkan pesanan tiket (Customer)
+      tags:
+        - Orders
+      security:
+        - BearerAuth: []
+      produces:
+        - application/json
+      parameters:
+        - name: id
+          in: path
+          type: string
+          required: true
+      responses:
+        "200":
+          description: Pesanan dibatalkan
+          schema:
+            type: object
+
+  # ==================== USERS / ACCOUNT ====================
+  /api/v1/users/me:
+    put:
+      summary: Update profil akun (Customer)
+      tags:
+        - Users
+      security:
+        - BearerAuth: []
+      consumes:
+        - application/json
+      produces:
+        - application/json
+      parameters:
+        - name: request
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/UpdateProfileRequest'
+      responses:
+        "200":
+          description: Profil berhasil diperbarui
+          schema:
+            type: object
+
+    delete:
+      summary: Hapus akun sendiri (Customer)
+      tags:
+        - Users
+      security:
+        - BearerAuth: []
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: Akun berhasil dihapus
+          schema:
+            type: object
+
+  /api/v1/users/me/password:
+    patch:
+      summary: Ubah password akun (Customer)
+      tags:
+        - Users
+      security:
+        - BearerAuth: []
+      consumes:
+        - application/json
+      produces:
+        - application/json
+      parameters:
+        - name: request
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/ChangePasswordRequest'
+      responses:
+        "200":
+          description: Password berhasil diubah
+          schema:
+            type: object
+
+  # ==================== ADMIN LOGS & JOBS ====================
+  /api/v1/audit-logs:
+    get:
+      summary: Lihat daftar audit log (Admin)
+      tags:
+        - Admin
+      security:
+        - BearerAuth: []
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: Daftar audit log
+          schema:
+            type: object
+
+  /api/v1/import-jobs/{id}:
+    get:
+      summary: Cek status proses import event (Admin)
+      tags:
+        - Admin
+      security:
+        - BearerAuth: []
+      produces:
+        - application/json
+      parameters:
+        - name: id
+          in: path
+          type: string
+          required: true
+      responses:
+        "200":
+          description: Status import job
+          schema:
+            type: object
+
+# ==================== DEFINITIONS / MODELS ====================
+definitions:
+  RegisterRequest:
+    type: object
+    required:
+      - name
+      - email
+      - password
+    properties:
+      name:
+        type: string
+        example: Budi Santoso
+      email:
+        type: string
+        example: budi@example.com
+      password:
+        type: string
+        example: Rahasia123!
+
+  LoginRequest:
+    type: object
+    required:
+      - email
+      - password
+    properties:
+      email:
+        type: string
+        example: budi@example.com
+      password:
+        type: string
+        example: Rahasia123!
+
+  EventRequest:
+    type: object
+    properties:
+      title:
+        type: string
+        example: Konser Musik Malang
+      description:
+        type: string
+        example: Konser tahunan di Malang
+      location:
+        type: string
+        example: Gedung Cakrawala UM
+      start_time:
+        type: string
+        example: "2026-12-20T19:00:00Z"
+      price:
+        type: integer
+        example: 150000
+      quota:
+        type: integer
+        example: 500
+
+  OrderRequest:
+    type: object
+    required:
+      - event_id
+      - quantity
+    properties:
+      event_id:
+        type: string
+        example: "uuid-event-123"
+      quantity:
+        type: integer
+        example: 2
+
+  UpdateProfileRequest:
+    type: object
+    properties:
+      name:
+        type: string
+        example: Budi Update
+
+  ChangePasswordRequest:
+    type: object
+    required:
+      - old_password
+      - new_password
+    properties:
+      old_password:
+        type: string
+      new_password:
+        type: string

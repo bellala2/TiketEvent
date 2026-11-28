@@ -1,13 +1,13 @@
 {
   "info": {
     "name": "TiketEvent API",
-    "description": "Satu request per endpoint. Skenario lain (sukses, 400, 401, 403, 404, 409) ada sebagai Example: buka request di sidebar lalu klik panah/nomor Examples.\n\nSebelum dipakai, sesuaikan variabel koleksi: baseUrl, adminEmail, adminPassword (harus sama dengan file .env). Jalankan folder berurutan (Collection Runner).",
+    "description": "Satu request per endpoint. Skenario lain (sukses, 400, 401, 403, 404, 409, 422) tersedia sebagai Example di bawah tiap request.\n\n**Persiapan:** isi variabel koleksi baseUrl, adminEmail, adminPassword (sama dengan file .env). **Urutan:** jalankan folder 0 sampai 5 secara berurutan lewat Collection Runner.\n\n**Menguji worker expiry:** buat order (POST /orders), lalu di DBeaver jalankan UPDATE orders SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = '<orderId>'; tunggu paling lama 30 detik, lalu GET /orders/{id} dan GET /audit-logs?entity_type=order&action=expire.\n\n**Event untuk uji order:** isi variabel orderEventId dengan ID event published milikmu. Jika dikosongkan, dibuat satu event demo (sekali saja).\n\n**Import CSV:** unggah file lewat POST /events/import (pilih file manual di tab Body), lalu pantau lewat GET /import-jobs/{id}. Antrean penuh dijawab 503; kapasitas dan jumlah menunggu terlihat di GET /health.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
       "name": "0. Health",
-      "description": "",
+      "description": "Cek bahwa server dan database hidup. Tidak butuh login.",
       "item": [
         {
           "name": "GET /health",
@@ -26,7 +26,7 @@
             "auth": {
               "type": "noauth"
             },
-            "description": "Cek server dan database hidup. Publik, di luar prefix /api/v1."
+            "description": "Cek server dan database hidup. Publik, di luar prefix /api/v1.\n\n---\n### Detail\n\n**Akses:** Publik\n\n**Header request:** tidak ada yang wajib\n\n**Body:** tidak ada\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Sehat\n- `503` Database mati"
           },
           "event": [
             {
@@ -107,7 +107,7 @@
     },
     {
       "name": "1. Auth",
-      "description": "",
+      "description": "Pendaftaran dan login. Jalankan berurutan: register, login customer, login admin. Login menyimpan token ke variabel {{customerToken}} dan {{adminToken}} yang dipakai folder berikutnya.",
       "item": [
         {
           "name": "POST /auth/register",
@@ -143,7 +143,7 @@
                 }
               }
             },
-            "description": "Daftar akun baru. Role SELALU customer. Publik.\n\nAturan: name 3-100 karakter, email valid (disimpan huruf kecil), password 8-72 karakter minimal satu huruf dan satu angka."
+            "description": "Daftar akun baru. Role SELALU customer. Publik.\n\nAturan: name 3-100 karakter, email valid (disimpan huruf kecil), password 8-72 karakter minimal satu huruf dan satu angka.\n\n---\n### Detail\n\n**Akses:** Publik\n\n**Header request:**\n- `Content-Type: application/json`\n\n**Body (JSON):**\n\n| Field | Tipe | Wajib | Aturan |\n|---|---|---|---|\n| name | string | Ya | 3-100 karakter |\n| email | string | Ya | format email valid, disimpan huruf kecil, harus unik |\n| password | string | Ya | 8-72 karakter, minimal satu huruf dan satu angka |\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `201` Berhasil\n- `400` Data tidak valid\n- `409` Email sudah terdaftar"
           },
           "event": [
             {
@@ -301,7 +301,7 @@
           ]
         },
         {
-          "name": "POST /auth/login",
+          "name": "POST /auth/login (customer)",
           "request": {
             "method": "POST",
             "header": [
@@ -334,25 +334,9 @@
                 }
               }
             },
-            "description": "Login dan dapatkan access token JWT (berlaku 1 jam). Publik.\n\nRequest ini juga otomatis login sebagai admin (lihat tab Pre-request Script) sehingga {{adminToken}} dan {{customerToken}} terisi sekaligus.\n\nPesan error SELALU sama untuk email tidak terdaftar maupun password salah."
+            "description": "Login sebagai CUSTOMER dan dapatkan access token JWT (berlaku 1 jam). Publik.\n\nToken disimpan otomatis ke variabel {{customerToken}} oleh script Post-response.\nPesan error SELALU sama untuk email tidak terdaftar maupun password salah.\n\n---\n### Detail\n\n**Akses:** Publik\n\n**Header request:**\n- `Content-Type: application/json`\n\n**Body (JSON):**\n\n| Field | Tipe | Wajib | Aturan |\n|---|---|---|---|\n| email | string | Ya | email akun customer |\n| password | string | Ya | password akun |\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Berhasil\n- `400` Field kosong\n- `401` Email atau password salah"
           },
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "// Login admin otomatis (via pm.sendRequest) supaya adminToken terisi tanpa request terpisah.",
-                  "pm.sendRequest({",
-                  "  url: pm.collectionVariables.get('baseUrl') + '/api/v1/auth/login', method: 'POST',",
-                  "  header: { 'Content-Type': 'application/json' },",
-                  "  body: { mode: 'raw', raw: JSON.stringify({ email: pm.collectionVariables.get('adminEmail'), password: pm.collectionVariables.get('adminPassword') }) }",
-                  "}, function (err, res) {",
-                  "  if (!err && res.code === 200) { pm.collectionVariables.set('adminToken', res.json().data.access_token); }",
-                  "});"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -511,6 +495,200 @@
           ]
         },
         {
+          "name": "POST /auth/login (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Login sebagai ADMIN dan dapatkan access token JWT (berlaku 1 jam). Publik.\n\nEmail dan password admin diambil dari variabel {{adminEmail}} dan {{adminPassword}} (harus sama dengan ADMIN_EMAIL dan ADMIN_PASSWORD di file .env).\nToken disimpan otomatis ke variabel {{adminToken}} oleh script Post-response.\n\n---\n### Detail\n\n**Akses:** Publik\n\n**Header request:**\n- `Content-Type: application/json`\n\n**Body (JSON):**\n\n| Field | Tipe | Wajib | Aturan |\n|---|---|---|---|\n| email | string | Ya | email akun admin (ADMIN_EMAIL di .env) |\n| password | string | Ya | password admin (ADMIN_PASSWORD di .env) |\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Berhasil\n- `400` Field kosong\n- `401` Email atau password salah"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.to.have.status(200); });",
+                  "const j = pm.response.json();",
+                  "pm.collectionVariables.set('adminToken', j.data.access_token);",
+                  "pm.test(\"role admin\", function () { pm.expect(j.data.user.role).to.eql(\"admin\"); });"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 - Berhasil",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "login"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Login berhasil\",\n  \"data\": {\n    \"access_token\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...\",\n    \"token_type\": \"Bearer\",\n    \"expires_in\": 3600,\n    \"user\": {\n      \"id\": \"7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d\",\n      \"name\": \"Administrator\",\n      \"email\": \"admin@example.com\",\n      \"role\": \"admin\"\n    }\n  }\n}"
+            },
+            {
+              "name": "400 - Field kosong",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "login"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"\",\n  \"password\": \"\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal\",\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"details\": [\n      {\n        \"field\": \"email\",\n        \"message\": \"wajib diisi\"\n      },\n      {\n        \"field\": \"password\",\n        \"message\": \"wajib diisi\"\n      }\n    ]\n  }\n}"
+            },
+            {
+              "name": "401 - Email atau password salah",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "login"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"admin@example.com\",\n  \"password\": \"SalahTotal999\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Email atau password salah\",\n  \"error\": {\n    \"code\": \"UNAUTHORIZED\",\n    \"details\": []\n  }\n}"
+            }
+          ]
+        },
+        {
           "name": "GET /auth/me",
           "request": {
             "method": "GET",
@@ -537,7 +715,7 @@
                 }
               ]
             },
-            "description": "Data user yang sedang login. Perlu token (customer atau admin)."
+            "description": "Data user yang sedang login. Perlu token (customer atau admin).\n\n---\n### Detail\n\n**Akses:** Login (customer atau admin)\n\n**Header request:**\n- `Authorization: Bearer <token>`\n\n**Body:** tidak ada\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Berhasil\n- `401` Tanpa token / token kedaluwarsa"
           },
           "event": [
             {
@@ -631,7 +809,7 @@
     },
     {
       "name": "2. Events (jalankan berurutan)",
-      "description": "",
+      "description": "Siklus hidup event oleh admin: create (draft) -> update -> publish -> cancel. Jalankan berurutan karena request saling memakai {{eventId}} dan {{eventVersion}}. Publik dan customer hanya melihat event yang sudah published.",
       "item": [
         {
           "name": "POST /events",
@@ -673,7 +851,7 @@
                 }
               }
             },
-            "description": "Buat event baru (admin). Status awal SELALU draft, available = quota.\n\nAturan: name 3-150, venue wajib, start_at di masa depan, end_at setelah start_at, price minimal 0 (maks 2 desimal), quota 1-10.000."
+            "description": "Buat event baru (admin). Status awal SELALU draft, available = quota.\n\nAturan: name 3-150, venue wajib, start_at di masa depan, end_at setelah start_at, price minimal 0 (maks 2 desimal), quota 1-10.000.\n\n---\n### Detail\n\n**Akses:** Admin\n\n**Header request:**\n- `Authorization: Bearer <token>`\n- `Content-Type: application/json`\n\n**Body (JSON):**\n\n| Field | Tipe | Wajib | Aturan |\n|---|---|---|---|\n| name | string | Ya | 3-150 karakter |\n| description | string | Tidak | maksimal 2000 karakter |\n| venue | string | Ya | maksimal 150 karakter |\n| start_at | string RFC 3339 | Ya | harus di masa depan |\n| end_at | string RFC 3339 | Ya | harus setelah start_at |\n| price | number | Ya | minimal 0, maksimal 2 desimal |\n| quota | integer | Ya | 1-10.000 |\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `201` Berhasil\n- `400` Data tidak valid\n- `401` Tanpa token\n- `403` Bukan admin (customer)"
           },
           "event": [
             {
@@ -930,7 +1108,7 @@
             "auth": {
               "type": "noauth"
             },
-            "description": "Daftar event dengan paginasi. Publik hanya melihat status published; admin (kirim token) melihat semua status dan boleh memfilter ?status=.\n\nQuery: page, limit (maks 100), search (nama/venue), status (admin), start_from, start_to (RFC 3339), sort (start_at | price | created_at), order (asc | desc)."
+            "description": "Daftar event dengan paginasi. Publik hanya melihat status published; admin (kirim token) melihat semua status dan boleh memfilter ?status=.\n\nQuery: page, limit (maks 100), search (nama/venue), status (admin), start_from, start_to (RFC 3339), sort (start_at | price | created_at), order (asc | desc).\n\n---\n### Detail\n\n**Akses:** Publik (hanya event published). Admin yang mengirim token melihat semua status\n\n**Header request:**\n- `Authorization: Bearer <token>` (opsional, hanya untuk admin)\n\n**Query parameter (semua opsional):**\n\n| Nama | Tipe | Keterangan |\n|---|---|---|\n| page | integer | default 1 |\n| limit | integer | default 10, maksimal 100 |\n| search | string | mencari di name dan venue (tidak membedakan huruf besar kecil) |\n| status | string | hanya admin: draft, published, cancelled (diabaikan untuk selain admin) |\n| start_from | RFC 3339 | batas awal start_at |\n| start_to | RFC 3339 | batas akhir start_at |\n| sort | string | start_at (default), price, created_at |\n| order | string | asc (default) atau desc |\n\n**Body:** tidak ada\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Publik (hanya published)\n- `200` Admin, filter + sort + paginasi\n- `400` Query tidak valid (limit=500)"
           },
           "event": [
             {
@@ -1111,7 +1289,7 @@
                 }
               ]
             },
-            "description": "Detail satu event. Event yang belum published dianggap TIDAK ADA (404) bagi publik dan customer."
+            "description": "Detail satu event. Event yang belum published dianggap TIDAK ADA (404) bagi publik dan customer.\n\n---\n### Detail\n\n**Akses:** Publik untuk event published. Admin untuk semua status\n\n**Header request:**\n- `Authorization: Bearer <token>`\n- `Authorization: Bearer <token>` (opsional, hanya untuk admin)\n\n**Path parameter:**\n\n| Nama | Tipe | Keterangan |\n|---|---|---|\n| id | UUID | ID event |\n\n**Body:** tidak ada\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Admin melihat event draft\n- `200` Publik melihat event published\n- `400` ID bukan UUID\n- `404` Draft dilihat publik"
           },
           "event": [
             {
@@ -1307,7 +1485,7 @@
                 }
               }
             },
-            "description": "Ubah event (admin). Body sama dengan POST ditambah version dari data terakhir yang dibaca client (optimistic locking).\n\nquota boleh diubah tetapi tidak boleh lebih kecil dari tiket yang sudah terpakai (quota - available); available ikut menyesuaikan selisihnya. Event cancelled tidak bisa diubah."
+            "description": "Ubah event (admin). Body sama dengan POST ditambah version dari data terakhir yang dibaca client (optimistic locking).\n\nquota boleh diubah tetapi tidak boleh lebih kecil dari tiket yang sudah terpakai (quota - available); available ikut menyesuaikan selisihnya. Event cancelled tidak bisa diubah.\n\n---\n### Detail\n\n**Akses:** Admin\n\n**Header request:**\n- `Authorization: Bearer <token>`\n- `Content-Type: application/json`\n\n**Path parameter:**\n\n| Nama | Tipe | Keterangan |\n|---|---|---|\n| id | UUID | ID event |\n\n**Body (JSON):**\n\n| Field | Tipe | Wajib | Aturan |\n|---|---|---|---|\n| name | string | Ya | 3-150 karakter |\n| description | string | Tidak | maksimal 2000 karakter |\n| venue | string | Ya | maksimal 150 karakter |\n| start_at | string RFC 3339 | Ya | di masa depan jika diubah |\n| end_at | string RFC 3339 | Ya | harus setelah start_at |\n| price | number | Ya | minimal 0, maksimal 2 desimal |\n| quota | integer | Ya | 1-10.000, tidak boleh lebih kecil dari tiket terpakai (quota - available) |\n| version | integer | Ya | version terakhir yang dibaca client (optimistic locking) |\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Berhasil\n- `400` Version tidak dikirim\n- `401` Tanpa token\n- `403` Bukan admin\n- `404` Event tidak ada\n- `409` VERSION_CONFLICT (data sudah diubah pihak lain)\n- `409` INVALID_STATE (event sudah cancelled)"
           },
           "event": [
             {
@@ -1726,7 +1904,7 @@
                 }
               ]
             },
-            "description": "Terbitkan event (admin). Tanpa body. Hanya dari status draft dan hanya jika start_at masih di masa depan."
+            "description": "Terbitkan event (admin). Tanpa body. Hanya dari status draft dan hanya jika start_at masih di masa depan.\n\n---\n### Detail\n\n**Akses:** Admin\n\n**Header request:**\n- `Authorization: Bearer <token>`\n\n**Path parameter:**\n\n| Nama | Tipe | Keterangan |\n|---|---|---|\n| id | UUID | ID event |\n\n**Body:** tidak ada\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Berhasil\n- `403` Bukan admin\n- `404` Event tidak ada\n- `409` INVALID_STATE (bukan draft)"
           },
           "event": [
             {
@@ -1950,7 +2128,7 @@
                 }
               }
             },
-            "description": "Batalkan event (admin). Semua order pending dan paid pada event itu ikut menjadi cancelled dalam SATU transaksi. reason 5-255 karakter dan disimpan di audit log."
+            "description": "Batalkan event (admin). Semua order pending dan paid pada event itu ikut menjadi cancelled dalam SATU transaksi. reason 5-255 karakter dan disimpan di audit log.\n\n---\n### Detail\n\n**Akses:** Admin\n\n**Header request:**\n- `Authorization: Bearer <token>`\n- `Content-Type: application/json`\n\n**Path parameter:**\n\n| Nama | Tipe | Keterangan |\n|---|---|---|\n| id | UUID | ID event |\n\n**Body (JSON):**\n\n| Field | Tipe | Wajib | Aturan |\n|---|---|---|---|\n| reason | string | Ya | 5-255 karakter, disimpan di audit log |\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Berhasil\n- `400` Alasan terlalu pendek\n- `404` Event tidak ada\n- `409` INVALID_STATE (sudah cancelled)"
           },
           "event": [
             {
@@ -2193,7 +2371,7 @@
     },
     {
       "name": "3. Audit logs",
-      "description": "",
+      "description": "Riwayat perubahan event dan order. Hanya admin. Jalankan setelah folder Events agar log create, update, publish, dan cancel sudah ada.",
       "item": [
         {
           "name": "GET /audit-logs",
@@ -2231,7 +2409,7 @@
                 }
               ]
             },
-            "description": "Riwayat perubahan event dan order, terbaru lebih dulu (admin). Tidak ada endpoint untuk mengubah atau menghapus audit log.\n\nQuery: page, limit, entity_type (event | order), entity_id, actor_id, action."
+            "description": "Riwayat perubahan event dan order, terbaru lebih dulu (admin). Tidak ada endpoint untuk mengubah atau menghapus audit log.\n\nQuery: page, limit, entity_type (event | order), entity_id, actor_id, action.\n\n---\n### Detail\n\n**Akses:** Admin\n\n**Header request:**\n- `Authorization: Bearer <token>`\n\n**Query parameter (semua opsional):**\n\n| Nama | Tipe | Keterangan |\n|---|---|---|\n| page | integer | default 1 |\n| limit | integer | default 10, maksimal 100 |\n| entity_type | string | event atau order |\n| entity_id | UUID | ID data tertentu |\n| actor_id | UUID | ID user pelaku |\n| action | string | contoh: create, update, publish, cancel, pay, expire |\n\n**Body:** tidak ada\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Berhasil\n- `400` entity_type salah\n- `401` Tanpa token\n- `403` Bukan admin\n- `200` Log expire oleh sistem (actor_type = system, actor_id = null)"
           },
           "event": [
             {
@@ -2431,14 +2609,2867 @@
               ],
               "cookie": [],
               "body": "{\n  \"success\": false,\n  \"message\": \"Anda tidak memiliki akses ke resource ini\",\n  \"error\": {\n    \"code\": \"FORBIDDEN\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "200 - Log expire oleh sistem (actor_type = system, actor_id = null)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/audit-logs?entity_type=order&action=expire",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "audit-logs"
+                  ],
+                  "query": [
+                    {
+                      "key": "entity_type",
+                      "value": "order"
+                    },
+                    {
+                      "key": "action",
+                      "value": "expire"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Daftar audit log berhasil diambil\",\n  \"data\": [\n    {\n      \"id\": \"d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f70\",\n      \"actor_id\": null,\n      \"actor_type\": \"system\",\n      \"entity_type\": \"order\",\n      \"entity_id\": \"2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d\",\n      \"action\": \"expire\",\n      \"before\": {\n        \"id\": \"2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d\",\n        \"user_id\": \"0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d\",\n        \"event\": {\n          \"id\": \"5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a\",\n          \"name\": \"Golang Meetup Jakarta\",\n          \"start_at\": \"2026-12-20T12:00:00Z\"\n        },\n        \"quantity\": 2,\n        \"unit_price\": 75000.00,\n        \"total_price\": 150000.00,\n        \"status\": \"pending\",\n        \"expires_at\": \"2026-11-24T12:35:00Z\",\n        \"paid_at\": null,\n        \"cancelled_at\": null,\n        \"created_at\": \"2026-11-24T12:20:00Z\",\n        \"updated_at\": \"2026-11-24T12:20:00Z\"\n      },\n      \"after\": {\n        \"id\": \"2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d\",\n        \"user_id\": \"0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d\",\n        \"event\": {\n          \"id\": \"5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a\",\n          \"name\": \"Golang Meetup Jakarta\",\n          \"start_at\": \"2026-12-20T12:00:00Z\"\n        },\n        \"quantity\": 2,\n        \"unit_price\": 75000.00,\n        \"total_price\": 150000.00,\n        \"status\": \"expired\",\n        \"expires_at\": \"2026-11-24T12:35:00Z\",\n        \"paid_at\": null,\n        \"cancelled_at\": null,\n        \"created_at\": \"2026-11-24T12:20:00Z\",\n        \"updated_at\": \"2026-11-24T12:35:30Z\"\n      },\n      \"created_at\": \"2026-11-24T12:35:30Z\"\n    }\n  ],\n  \"meta\": {\n    \"page\": 1,\n    \"limit\": 10,\n    \"total_items\": 1,\n    \"total_pages\": 1\n  }\n}"
             }
           ]
         }
       ]
     },
     {
-      "name": "4. Akun customer (khusus customer, jalankan paling akhir)",
-      "description": "",
+      "name": "4. Orders (customer, jalankan berurutan)",
+      "description": "Alur customer: pesan tiket -> lihat -> bayar -> batalkan. Event yang dipesan diambil dari variabel {{orderEventId}}: isi dengan ID event published milikmu, atau biarkan kosong agar dibuatkan satu event demo (sekali saja). Order yang tidak dibayar lewat 15 menit diubah menjadi expired oleh worker (tiap 30 detik).",
+      "item": [
+        {
+          "name": "POST /orders",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{orderEventId}}\",\n  \"quantity\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Pesan tiket (customer). Header Idempotency-Key WAJIB (maks 100 karakter).\n\nAturan: event harus published dan belum dimulai; quantity 1-5; total tiket customer pada satu event (pending + paid) maksimal 5. Kuota langsung berkurang, status awal pending, batas bayar 15 menit.\n\nIdempotency: key + body sama -> response pertama dikembalikan apa adanya (header Idempotent-Replayed: true); key sama + body beda -> 422; key sama sedang diproses -> 409. Hanya response sukses yang disimpan.\n\n**Event yang dipesan:** variabel `{{orderEventId}}`. Isi dengan ID event **published** milikmu sendiri agar tidak ada event yang dibuat otomatis. Jika dikosongkan, script pre-request membuat satu event demo (sekali saja) dan memakainya ulang.\n\n---\n### Detail\n\n**Akses:** Customer\n\n**Header request:**\n- `Authorization: Bearer <token>`\n- `Content-Type: application/json`\n- `Idempotency-Key: <teks unik, maksimal 100 karakter>` (**wajib**)\n\n**Body (JSON):**\n\n| Field | Tipe | Wajib | Aturan |\n|---|---|---|---|\n| event_id | string UUID | Ya | event harus published dan belum dimulai |\n| quantity | integer | Ya | 1-5 (total tiket customer per event maksimal 5) |\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `201` Berhasil\n- `201` Replay (key dan body sama, header Idempotent-Replayed: true)\n- `400` Tanpa Idempotency-Key\n- `400` Body tidak valid\n- `401` Tanpa token\n- `403` Admin tidak boleh memesan\n- `404` Event tidak ada / belum published\n- `409` INSUFFICIENT_QUOTA (stok kurang)\n- `409` TICKET_LIMIT_EXCEEDED (lebih dari 5 tiket)\n- `409` INVALID_STATE (event sudah dimulai)\n- `409` REQUEST_IN_PROGRESS (key sama sedang diproses)\n- `422` IDEMPOTENCY_KEY_REUSED (key sama, body berbeda)\n\n**Header response (replay):** `Idempotent-Replayed: true` jika response dikembalikan dari request sebelumnya yang sama."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 1) Idempotency-Key baru (UUID acak) setiap kali request ini dikirim.",
+                  "pm.collectionVariables.set('idempotencyKey', pm.variables.replaceIn('{{$guid}}'));",
+                  "",
+                  "// 2) Event yang dipesan:",
+                  "//    - Jika variabel orderEventId SUDAH terisi (event milikmu, wajib published), tidak ada yang dibuat.",
+                  "//    - Jika KOSONG, dibuat satu event demo (published) SEKALI, lalu id-nya disimpan dan dipakai ulang.",
+                  "//    Kosongkan orderEventId kalau ingin dibuatkan event demo yang baru.",
+                  "if (!pm.collectionVariables.get('orderEventId')) {",
+                  "  const base = pm.collectionVariables.get('baseUrl');",
+                  "  const hdr = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + pm.collectionVariables.get('adminToken') };",
+                  "  const start = new Date(Date.now() + 30 * 24 * 3600 * 1000);",
+                  "  const end = new Date(start.getTime() + 3 * 3600 * 1000);",
+                  "  const iso = function (d) { return d.toISOString().split('.')[0] + 'Z'; };",
+                  "  pm.sendRequest({ url: base + '/api/v1/events', method: 'POST', header: hdr, body: { mode: 'raw', raw: JSON.stringify({",
+                  "    name: 'Event demo untuk uji order', description: 'dibuat otomatis oleh Postman (hanya sekali)', venue: 'Aula Uji',",
+                  "    start_at: iso(start), end_at: iso(end), price: 75000, quota: 100 }) } }, function (e1, r1) {",
+                  "    if (e1 || r1.code !== 201) { console.log('gagal membuat event demo:', e1 || r1.code); return; }",
+                  "    const id = r1.json().data.id;",
+                  "    pm.sendRequest({ url: base + '/api/v1/events/' + id + '/publish', method: 'PATCH', header: hdr }, function (e2, r2) {",
+                  "      if (!e2 && r2.code === 200) { pm.collectionVariables.set('orderEventId', id); }",
+                  "    });",
+                  "  });",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", function () { pm.response.to.have.status(201); });",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"pending, jumlah 2, total = jumlah x harga\", function () { pm.expect(d.status).to.eql(\"pending\"); pm.expect(d.quantity).to.eql(2); pm.expect(Number(d.total_price)).to.eql(d.quantity * Number(d.unit_price)); });",
+                  "pm.collectionVariables.set('orderId', d.id);"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "201 - Berhasil",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotencyKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event_id\": \"{{orderEventId}}\",\n  \"quantity\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Order berhasil dibuat, selesaikan pembayaran sebelum batas waktu\",\n  \"data\": {\n    \"id\": \"2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d\",\n    \"user_id\": \"0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d\",\n    \"event\": {\n      \"id\": \"5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a\",\n      \"name\": \"Golang Meetup Jakarta\",\n      \"start_at\": \"2026-12-20T12:00:00Z\"\n    },\n    \"quantity\": 2,\n    \"unit_price\": 75000.00,\n    \"total_price\": 150000.00,\n    \"status\": \"pending\",\n    \"expires_at\": \"2026-11-24T12:35:00Z\",\n    \"paid_at\": null,\n    \"cancelled_at\": null,\n    \"created_at\": \"2026-11-24T12:20:00Z\",\n    \"updated_at\": \"2026-11-24T12:20:00Z\"\n  }\n}"
+            },
+            {
+              "name": "201 - Replay (key dan body sama, header Idempotent-Replayed: true)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotencyKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event_id\": \"{{orderEventId}}\",\n  \"quantity\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                },
+                {
+                  "key": "Idempotent-Replayed",
+                  "value": "true"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Order berhasil dibuat, selesaikan pembayaran sebelum batas waktu\",\n  \"data\": {\n    \"id\": \"2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d\",\n    \"user_id\": \"0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d\",\n    \"event\": {\n      \"id\": \"5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a\",\n      \"name\": \"Golang Meetup Jakarta\",\n      \"start_at\": \"2026-12-20T12:00:00Z\"\n    },\n    \"quantity\": 2,\n    \"unit_price\": 75000.00,\n    \"total_price\": 150000.00,\n    \"status\": \"pending\",\n    \"expires_at\": \"2026-11-24T12:35:00Z\",\n    \"paid_at\": null,\n    \"cancelled_at\": null,\n    \"created_at\": \"2026-11-24T12:20:00Z\",\n    \"updated_at\": \"2026-11-24T12:20:00Z\"\n  }\n}"
+            },
+            {
+              "name": "400 - Tanpa Idempotency-Key",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event_id\": \"{{orderEventId}}\",\n  \"quantity\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal\",\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"details\": [\n      {\n        \"field\": \"Idempotency-Key\",\n        \"message\": \"wajib diisi, maksimal 100 karakter\"\n      }\n    ]\n  }\n}"
+            },
+            {
+              "name": "400 - Body tidak valid",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotencyKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event_id\": \"bukan-uuid\",\n  \"quantity\": 9\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal\",\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"details\": [\n      {\n        \"field\": \"event_id\",\n        \"message\": \"wajib diisi, harus berupa UUID\"\n      },\n      {\n        \"field\": \"quantity\",\n        \"message\": \"harus bilangan bulat 1-5\"\n      }\n    ]\n  }\n}"
+            },
+            {
+              "name": "401 - Tanpa token",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotencyKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event_id\": \"{{orderEventId}}\",\n  \"quantity\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Token tidak valid atau sudah kedaluwarsa\",\n  \"error\": {\n    \"code\": \"UNAUTHORIZED\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "403 - Admin tidak boleh memesan",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotencyKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event_id\": \"{{orderEventId}}\",\n  \"quantity\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Anda tidak memiliki akses ke resource ini\",\n  \"error\": {\n    \"code\": \"FORBIDDEN\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "404 - Event tidak ada / belum published",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotencyKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event_id\": \"9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f\",\n  \"quantity\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Event tidak ditemukan\",\n  \"error\": {\n    \"code\": \"NOT_FOUND\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "409 - INSUFFICIENT_QUOTA (stok kurang)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotencyKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event_id\": \"{{orderEventId}}\",\n  \"quantity\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Sisa tiket tidak mencukupi, tersedia 1 tiket\",\n  \"error\": {\n    \"code\": \"INSUFFICIENT_QUOTA\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "409 - TICKET_LIMIT_EXCEEDED (lebih dari 5 tiket)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotencyKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event_id\": \"{{orderEventId}}\",\n  \"quantity\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Total tiket Anda untuk event ini akan melebihi 5 (saat ini 4 tiket)\",\n  \"error\": {\n    \"code\": \"TICKET_LIMIT_EXCEEDED\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "409 - INVALID_STATE (event sudah dimulai)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotencyKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event_id\": \"{{orderEventId}}\",\n  \"quantity\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Event sudah dimulai\",\n  \"error\": {\n    \"code\": \"INVALID_STATE\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "409 - REQUEST_IN_PROGRESS (key sama sedang diproses)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotencyKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event_id\": \"{{orderEventId}}\",\n  \"quantity\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Request dengan Idempotency-Key yang sama sedang diproses\",\n  \"error\": {\n    \"code\": \"REQUEST_IN_PROGRESS\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "422 - IDEMPOTENCY_KEY_REUSED (key sama, body berbeda)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotencyKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event_id\": \"{{orderEventId}}\",\n  \"quantity\": 3\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Idempotency-Key sudah dipakai untuk request yang berbeda\",\n  \"error\": {\n    \"code\": \"IDEMPOTENCY_KEY_REUSED\",\n    \"details\": []\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "GET /orders",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Daftar order. Customer hanya melihat order miliknya; admin melihat semua dan boleh memfilter user_id. Urutan: created_at terbaru dulu.\n\nQuery: page, limit (maks 100), status (pending | paid | cancelled | expired), event_id, user_id (khusus admin).\n\n---\n### Detail\n\n**Akses:** Customer (hanya order miliknya) atau Admin (semua order)\n\n**Header request:**\n- `Authorization: Bearer <token>`\n\n**Query parameter (semua opsional):**\n\n| Nama | Tipe | Keterangan |\n|---|---|---|\n| page | integer | default 1 |\n| limit | integer | default 10, maksimal 100 |\n| status | string | pending, paid, cancelled, expired |\n| event_id | UUID | filter per event |\n| user_id | UUID | hanya admin (diabaikan untuk customer) |\n\n**Body:** tidak ada\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Customer (hanya miliknya)\n- `200` Admin, filter status + user_id\n- `400` Status tidak valid\n- `401` Tanpa token\n- `200` Admin, filter status=expired"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"order tadi ada di daftar\", function () { const ids = pm.response.json().data.map(function (o) { return o.id; }); pm.expect(ids).to.include(pm.collectionVariables.get(\"orderId\")); });"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 - Customer (hanya miliknya)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Daftar order berhasil diambil\",\n  \"data\": [\n    {\n      \"id\": \"2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d\",\n      \"user_id\": \"0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d\",\n      \"event\": {\n        \"id\": \"5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a\",\n        \"name\": \"Golang Meetup Jakarta\",\n        \"start_at\": \"2026-12-20T12:00:00Z\"\n      },\n      \"quantity\": 2,\n      \"unit_price\": 75000.00,\n      \"total_price\": 150000.00,\n      \"status\": \"pending\",\n      \"expires_at\": \"2026-11-24T12:35:00Z\",\n      \"paid_at\": null,\n      \"cancelled_at\": null,\n      \"created_at\": \"2026-11-24T12:20:00Z\",\n      \"updated_at\": \"2026-11-24T12:20:00Z\"\n    }\n  ],\n  \"meta\": {\n    \"page\": 1,\n    \"limit\": 10,\n    \"total_items\": 1,\n    \"total_pages\": 1\n  }\n}"
+            },
+            {
+              "name": "200 - Admin, filter status + user_id",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders?status=paid&user_id=0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d&page=1&limit=10",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "paid"
+                    },
+                    {
+                      "key": "user_id",
+                      "value": "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d"
+                    },
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Daftar order berhasil diambil\",\n  \"data\": [\n    {\n      \"id\": \"2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d\",\n      \"user_id\": \"0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d\",\n      \"event\": {\n        \"id\": \"5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a\",\n        \"name\": \"Golang Meetup Jakarta\",\n        \"start_at\": \"2026-12-20T12:00:00Z\"\n      },\n      \"quantity\": 2,\n      \"unit_price\": 75000.00,\n      \"total_price\": 150000.00,\n      \"status\": \"paid\",\n      \"expires_at\": \"2026-11-24T12:35:00Z\",\n      \"paid_at\": \"2026-11-24T12:28:00Z\",\n      \"cancelled_at\": null,\n      \"created_at\": \"2026-11-24T12:20:00Z\",\n      \"updated_at\": \"2026-11-24T12:20:00Z\"\n    }\n  ],\n  \"meta\": {\n    \"page\": 1,\n    \"limit\": 10,\n    \"total_items\": 1,\n    \"total_pages\": 1\n  }\n}"
+            },
+            {
+              "name": "400 - Status tidak valid",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders?status=selesai",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "selesai"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Parameter query tidak valid\",\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"details\": [\n      {\n        \"field\": \"status\",\n        \"message\": \"harus pending, paid, cancelled, atau expired\"\n      }\n    ]\n  }\n}"
+            },
+            {
+              "name": "401 - Tanpa token",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Token tidak valid atau sudah kedaluwarsa\",\n  \"error\": {\n    \"code\": \"UNAUTHORIZED\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "200 - Admin, filter status=expired",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders?status=expired&page=1&limit=10",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "expired"
+                    },
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Daftar order berhasil diambil\",\n  \"data\": [\n    {\n      \"id\": \"2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d\",\n      \"user_id\": \"0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d\",\n      \"event\": {\n        \"id\": \"5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a\",\n        \"name\": \"Golang Meetup Jakarta\",\n        \"start_at\": \"2026-12-20T12:00:00Z\"\n      },\n      \"quantity\": 2,\n      \"unit_price\": 75000.00,\n      \"total_price\": 150000.00,\n      \"status\": \"expired\",\n      \"expires_at\": \"2026-11-24T12:35:00Z\",\n      \"paid_at\": null,\n      \"cancelled_at\": null,\n      \"created_at\": \"2026-11-24T12:20:00Z\",\n      \"updated_at\": \"2026-11-24T12:35:30Z\"\n    }\n  ],\n  \"meta\": {\n    \"page\": 1,\n    \"limit\": 10,\n    \"total_items\": 1,\n    \"total_pages\": 1\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "GET /orders/{id}",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{orderId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Detail satu order. Order milik customer lain dijawab 404 (bukan 403) agar keberadaan data orang lain tidak bocor. Admin boleh melihat semua order.\n\n**Order yang tidak dibayar** lewat 15 menit diubah menjadi `expired` oleh worker (jalan tiap 30 detik), tiketnya dikembalikan, dan audit log `expire` dicatat oleh sistem.\n\n**Cara menguji tanpa menunggu 15 menit** (di DBeaver):\n```sql\nUPDATE orders SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = '<isi orderId>';\n```\nTunggu paling lama 30 detik, lalu kirim ulang request ini: status berubah menjadi `expired`.\n\n---\n### Detail\n\n**Akses:** Customer (hanya order miliknya) atau Admin (semua order)\n\n**Header request:**\n- `Authorization: Bearer <token>`\n\n**Path parameter:**\n\n| Nama | Tipe | Keterangan |\n|---|---|---|\n| id | UUID | ID order |\n\n**Body:** tidak ada\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Berhasil\n- `400` ID bukan UUID\n- `401` Tanpa token\n- `404` Tidak ada / milik customer lain\n- `200` Order expired (diubah worker karena lewat 15 menit tidak dibayar)"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 - Berhasil",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{orderId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Detail order berhasil diambil\",\n  \"data\": {\n    \"id\": \"2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d\",\n    \"user_id\": \"0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d\",\n    \"event\": {\n      \"id\": \"5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a\",\n      \"name\": \"Golang Meetup Jakarta\",\n      \"start_at\": \"2026-12-20T12:00:00Z\"\n    },\n    \"quantity\": 2,\n    \"unit_price\": 75000.00,\n    \"total_price\": 150000.00,\n    \"status\": \"pending\",\n    \"expires_at\": \"2026-11-24T12:35:00Z\",\n    \"paid_at\": null,\n    \"cancelled_at\": null,\n    \"created_at\": \"2026-11-24T12:20:00Z\",\n    \"updated_at\": \"2026-11-24T12:20:00Z\"\n  }\n}"
+            },
+            {
+              "name": "400 - ID bukan UUID",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/bukan-uuid",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "bukan-uuid"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"ID tidak valid\",\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"details\": [\n      {\n        \"field\": \"id\",\n        \"message\": \"harus berupa UUID\"\n      }\n    ]\n  }\n}"
+            },
+            {
+              "name": "401 - Tanpa token",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{orderId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Token tidak valid atau sudah kedaluwarsa\",\n  \"error\": {\n    \"code\": \"UNAUTHORIZED\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "404 - Tidak ada / milik customer lain",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Order tidak ditemukan\",\n  \"error\": {\n    \"code\": \"NOT_FOUND\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "200 - Order expired (diubah worker karena lewat 15 menit tidak dibayar)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{orderId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Detail order berhasil diambil\",\n  \"data\": {\n    \"id\": \"2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d\",\n    \"user_id\": \"0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d\",\n    \"event\": {\n      \"id\": \"5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a\",\n      \"name\": \"Golang Meetup Jakarta\",\n      \"start_at\": \"2026-12-20T12:00:00Z\"\n    },\n    \"quantity\": 2,\n    \"unit_price\": 75000.00,\n    \"total_price\": 150000.00,\n    \"status\": \"expired\",\n    \"expires_at\": \"2026-11-24T12:35:00Z\",\n    \"paid_at\": null,\n    \"cancelled_at\": null,\n    \"created_at\": \"2026-11-24T12:20:00Z\",\n    \"updated_at\": \"2026-11-24T12:35:30Z\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "POST /orders/{id}/pay",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{orderId}}",
+                "pay"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Bayar order (customer, simulasi tanpa payment gateway). Tanpa body. Hanya untuk order pending milik sendiri yang belum lewat expires_at.\n\n---\n### Detail\n\n**Akses:** Customer (hanya order miliknya)\n\n**Header request:**\n- `Authorization: Bearer <token>`\n\n**Path parameter:**\n\n| Nama | Tipe | Keterangan |\n|---|---|---|\n| id | UUID | ID order |\n\n**Body:** tidak ada\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Berhasil\n- `401` Tanpa token\n- `403` Admin tidak boleh membayar\n- `404` Order tidak ada / milik orang lain\n- `409` INVALID_STATE (sudah expired)\n- `409` INVALID_STATE (sudah paid)"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"status paid\", function () { const d = pm.response.json().data; pm.expect(d.status).to.eql(\"paid\"); pm.expect(d.paid_at).to.be.a(\"string\"); });"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 - Berhasil",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}/pay",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{orderId}}",
+                    "pay"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Pembayaran berhasil\",\n  \"data\": {\n    \"id\": \"2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d\",\n    \"user_id\": \"0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d\",\n    \"event\": {\n      \"id\": \"5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a\",\n      \"name\": \"Golang Meetup Jakarta\",\n      \"start_at\": \"2026-12-20T12:00:00Z\"\n    },\n    \"quantity\": 2,\n    \"unit_price\": 75000.00,\n    \"total_price\": 150000.00,\n    \"status\": \"paid\",\n    \"expires_at\": \"2026-11-24T12:35:00Z\",\n    \"paid_at\": \"2026-11-24T12:28:00Z\",\n    \"cancelled_at\": null,\n    \"created_at\": \"2026-11-24T12:20:00Z\",\n    \"updated_at\": \"2026-11-24T12:20:00Z\"\n  }\n}"
+            },
+            {
+              "name": "401 - Tanpa token",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}/pay",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{orderId}}",
+                    "pay"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Token tidak valid atau sudah kedaluwarsa\",\n  \"error\": {\n    \"code\": \"UNAUTHORIZED\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "403 - Admin tidak boleh membayar",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}/pay",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{orderId}}",
+                    "pay"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Anda tidak memiliki akses ke resource ini\",\n  \"error\": {\n    \"code\": \"FORBIDDEN\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "404 - Order tidak ada / milik orang lain",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f/pay",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+                    "pay"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Order tidak ditemukan\",\n  \"error\": {\n    \"code\": \"NOT_FOUND\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "409 - INVALID_STATE (sudah expired)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}/pay",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{orderId}}",
+                    "pay"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Order tidak dapat dibayar karena sudah melewati batas waktu pembayran\"error\": {\n    \"code\": \"INVALID_STATE\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "409 - INVALID_STATE (sudah paid)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}/pay",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{orderId}}",
+                    "pay"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Order tidak dapat dibayar karena berstatus paid\",\n  \"error\": {\n    \"code\": \"INVALID_STATE\",\n    \"details\": []\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "POST /orders/{id}/cancel",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{orderId}}",
+                "cancel"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Batalkan order (customer). Tanpa body. Bisa untuk order pending atau paid milik sendiri selama event belum dimulai. Tiket dikembalikan ke available tepat satu kali.\n\n---\n### Detail\n\n**Akses:** Customer (hanya order miliknya)\n\n**Header request:**\n- `Authorization: Bearer <token>`\n\n**Path parameter:**\n\n| Nama | Tipe | Keterangan |\n|---|---|---|\n| id | UUID | ID order |\n\n**Body:** tidak ada\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Berhasil\n- `401` Tanpa token\n- `403` Admin tidak boleh membatalkan\n- `404` Order tidak ada / milik orang lain\n- `409` INVALID_STATE (sudah cancelled/expired)\n- `409` INVALID_STATE (event sudah dimulai)"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"status cancelled\", function () { const d = pm.response.json().data; pm.expect(d.status).to.eql(\"cancelled\"); pm.expect(d.cancelled_at).to.be.a(\"string\"); });"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 - Berhasil",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}/cancel",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{orderId}}",
+                    "cancel"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Order berhasil dibatalkan\",\n  \"data\": {\n    \"id\": \"2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d\",\n    \"user_id\": \"0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d\",\n    \"event\": {\n      \"id\": \"5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a\",\n      \"name\": \"Golang Meetup Jakarta\",\n      \"start_at\": \"2026-12-20T12:00:00Z\"\n    },\n    \"quantity\": 2,\n    \"unit_price\": 75000.00,\n    \"total_price\": 150000.00,\n    \"status\": \"cancelled\",\n    \"expires_at\": \"2026-11-24T12:35:00Z\",\n    \"paid_at\": null,\n    \"cancelled_at\": \"2026-11-24T12:30:00Z\",\n    \"created_at\": \"2026-11-24T12:20:00Z\",\n    \"updated_at\": \"2026-11-24T12:20:00Z\"\n  }\n}"
+            },
+            {
+              "name": "401 - Tanpa token",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}/cancel",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{orderId}}",
+                    "cancel"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Token tidak valid atau sudah kedaluwarsa\",\n  \"error\": {\n    \"code\": \"UNAUTHORIZED\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "403 - Admin tidak boleh membatalkan",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}/cancel",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{orderId}}",
+                    "cancel"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Anda tidak memiliki akses ke resource ini\",\n  \"error\": {\n    \"code\": \"FORBIDDEN\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "404 - Order tidak ada / milik orang lain",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f/cancel",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+                    "cancel"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Order tidak ditemukan\",\n  \"error\": {\n    \"code\": \"NOT_FOUND\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "409 - INVALID_STATE (sudah cancelled/expired)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}/cancel",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{orderId}}",
+                    "cancel"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Order tidak dapat dibatalkan karena berstatus cancelled\",\n  \"error\": {\n    \"code\": \"INVALID_STATE\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "409 - INVALID_STATE (event sudah dimulai)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}/cancel",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{orderId}}",
+                    "cancel"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Event sudah dimulai, order tidak bisa dibatalkan\",\n  \"error\": {\n    \"code\": \"INVALID_STATE\",\n    \"details\": []\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Import CSV (admin)",
+      "description": "Import banyak event dari file CSV (diproses di latar belakang oleh worker pool). Upload dulu (pilih file testdata/events_mixed.csv di tab Body), lalu cek status job sampai completed atau failed. Hasil yang diharapkan untuk events_mixed.csv: 7 baris, 3 sukses, 4 gagal. events_bad_header.csv menghasilkan job failed.",
+      "item": [
+        {
+          "name": "POST /events/import",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/events/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events",
+                "import"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "Pilih file CSV, mis. testdata/events_mixed.csv"
+                }
+              ]
+            },
+            "description": "Unggah file CSV berisi banyak event (admin). API langsung menjawab **202 Accepted** beserta ID job, lalu file diproses di latar belakang oleh worker pool (jumlah worker dari IMPORT_WORKERS, default 4; antrean berkapasitas IMPORT_QUEUE_SIZE, default 10).\n\nSetiap baris valid menjadi event berstatus `draft` (dan tercatat di audit log). Baris tidak valid dicatat di `errors` beserta nomor barisnya, baris lain tetap diproses. Job `failed` hanya jika file tidak bisa dibaca sama sekali, mis. header salah.\n\n**Sebelum Send:** tab Body -> field `file` -> Select Files -> pilih `testdata/events_mixed.csv` (file contoh di repo). Memilih file tidak bisa otomatis, jadi request ini tidak ikut berjalan sempurna di Collection Runner tanpa file.\n\nKolom wajib, berurutan: `name,description,venue,start_at,end_at,price,quota`.\n\n---\n### Detail\n\n**Akses:** Admin\n\n**Header request:**\n- `Authorization: Bearer <token>`\n- `Content-Type: multipart/form-data` (diatur otomatis oleh Postman)\n\n**Body (form-data):**\n\n| Field | Tipe | Wajib | Aturan |\n|---|---|---|---|\n| file | file (.csv) | Ya | maksimal 5 MB dan 1.000 baris data; kolom berurutan name,description,venue,start_at,end_at,price,quota |\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `202` Diterima, masuk antrean\n- `400` Field file tidak dikirim\n- `400` Bukan file .csv\n- `400` File kosong\n- `400` Lebih dari 5 MB\n- `400` Lebih dari 1000 baris data\n- `401` Tanpa token\n- `403` Bukan admin (customer)\n- `503` Antrean penuh"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 202\", function () { pm.response.to.have.status(202); });",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"status queued dan ada job_id\", function () { pm.expect(d.status).to.eql(\"queued\"); pm.expect(d.job_id).to.be.a(\"string\"); });",
+                  "pm.collectionVariables.set('importJobId', d.job_id);"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "202 - Diterima, masuk antrean",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/events/import",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "events",
+                    "import"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": [],
+                      "description": "Pilih file CSV, mis. testdata/events_mixed.csv"
+                    }
+                  ]
+                }
+              },
+              "status": "Accepted",
+              "code": 202,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"File diterima dan masuk antrean\",\n  \"data\": {\n    \"job_id\": \"7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2918\",\n    \"status\": \"queued\"\n  }\n}"
+            },
+            {
+              "name": "400 - Field file tidak dikirim",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/events/import",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "events",
+                    "import"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": [],
+                      "description": "Pilih file CSV, mis. testdata/events_mixed.csv"
+                    }
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal\",\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"details\": [\n      {\n        \"field\": \"file\",\n        \"message\": \"wajib diisi (form-data dengan field file)\"\n      }\n    ]\n  }\n}"
+            },
+            {
+              "name": "400 - Bukan file .csv",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/events/import",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "events",
+                    "import"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": [],
+                      "description": "Pilih file CSV, mis. testdata/events_mixed.csv"
+                    }
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal\",\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"details\": [\n      {\n        \"field\": \"file\",\n        \"message\": \"harus berupa file .csv\"\n      }\n    ]\n  }\n}"
+            },
+            {
+              "name": "400 - File kosong",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/events/import",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "events",
+                    "import"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": [],
+                      "description": "Pilih file CSV, mis. testdata/events_mixed.csv"
+                    }
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal\",\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"details\": [\n      {\n        \"field\": \"file\",\n        \"message\": \"file tidak boleh kosong\"\n      }\n    ]\n  }\n}"
+            },
+            {
+              "name": "400 - Lebih dari 5 MB",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/events/import",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "events",
+                    "import"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": [],
+                      "description": "Pilih file CSV, mis. testdata/events_mixed.csv"
+                    }
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal\",\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"details\": [\n      {\n        \"field\": \"file\",\n        \"message\": \"ukuran maksimal 5 MB\"\n      }\n    ]\n  }\n}"
+            },
+            {
+              "name": "400 - Lebih dari 1000 baris data",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/events/import",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "events",
+                    "import"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": [],
+                      "description": "Pilih file CSV, mis. testdata/events_mixed.csv"
+                    }
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal\",\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"details\": [\n      {\n        \"field\": \"file\",\n        \"message\": \"maksimal 1000 baris data\"\n      }\n    ]\n  }\n}"
+            },
+            {
+              "name": "401 - Tanpa token",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/events/import",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "events",
+                    "import"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": [],
+                      "description": "Pilih file CSV, mis. testdata/events_mixed.csv"
+                    }
+                  ]
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Token tidak valid atau sudah kedaluwarsa\",\n  \"error\": {\n    \"code\": \"UNAUTHORIZED\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "403 - Bukan admin (customer)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/events/import",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "events",
+                    "import"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": [],
+                      "description": "Pilih file CSV, mis. testdata/events_mixed.csv"
+                    }
+                  ]
+                }
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Anda tidak memiliki akses ke resource ini\",\n  \"error\": {\n    \"code\": \"FORBIDDEN\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "503 - Antrean penuh",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/events/import",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "events",
+                    "import"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": [],
+                      "description": "Pilih file CSV, mis. testdata/events_mixed.csv"
+                    }
+                  ]
+                }
+              },
+              "status": "Service Unavailable",
+              "code": 503,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Antrean import penuh, coba lagi nanti\",\n  \"error\": {\n    \"code\": \"SERVICE_UNAVAILABLE\",\n    \"details\": []\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "GET /import-jobs/{id}",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/import-jobs/{{importJobId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "import-jobs",
+                "{{importJobId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Status satu job import (admin). Selama status `queued` atau `processing`, `finished_at` bernilai `null` dan angka baris masih bertambah; ulangi request ini sampai status `completed` atau `failed`. Nomor `row` dihitung dari baris data pertama setelah header (baris 1); `row: 0` berarti kesalahan tingkat file.\n\nJob yang masih `queued` atau `processing` saat aplikasi di-restart ditandai `failed` dengan pesan \"dihentikan karena aplikasi restart\" (antrean ada di memori, jadi job itu tidak akan pernah dikerjakan).\n\n---\n### Detail\n\n**Akses:** Admin\n\n**Header request:**\n- `Authorization: Bearer <token>`\n\n**Path parameter:**\n\n| Nama | Tipe | Keterangan |\n|---|---|---|\n| id | UUID | ID job (`job_id` dari response upload) |\n\n**Body:** tidak ada\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Selesai (completed) dengan beberapa baris gagal\n- `200` Hasil testdata/events_mixed.csv (7 baris: 3 sukses, 4 gagal)\n- `200` Sedang diproses (finished_at null, hitungan masih naik)\n- `200` Menunggu di antrean (started_at dan finished_at null)\n- `200` Gagal: header salah (testdata/events_bad_header.csv)\n- `200` Gagal: dihentikan karena aplikasi restart\n- `400` ID bukan UUID\n- `401` Tanpa token\n- `403` Bukan admin (customer)\n- `404` Job tidak ada"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.to.have.status(200); });",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"status valid\", function () { pm.expect([\"queued\", \"processing\", \"completed\", \"failed\"]).to.include(d.status); });",
+                  "pm.test(\"errors berupa array (bukan null)\", function () { pm.expect(d.errors).to.be.an(\"array\"); });"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 - Selesai (completed) dengan beberapa baris gagal",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/import-jobs/{{importJobId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "import-jobs",
+                    "{{importJobId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Status job berhasil diambil\",\n  \"data\": {\n    \"id\": \"7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2918\",\n    \"file_name\": \"events-desember.csv\",\n    \"status\": \"completed\",\n    \"total_rows\": 120,\n    \"success_rows\": 117,\n    \"failed_rows\": 3,\n    \"errors\": [\n      {\n        \"row\": 15,\n        \"field\": \"start_at\",\n        \"message\": \"harus di masa depan\"\n      },\n      {\n        \"row\": 42,\n        \"field\": \"quota\",\n        \"message\": \"harus bilangan bulat 1-10000\"\n      },\n      {\n        \"row\": 88,\n        \"field\": \"price\",\n        \"message\": \"wajib diisi, angka minimal 0 dengan maksimal 2 desimal\"\n      }\n    ],\n    \"created_at\": \"2026-11-25T12:40:00Z\",\n    \"started_at\": \"2026-11-25T12:40:01Z\",\n    \"finished_at\": \"2026-11-25T12:40:04Z\"\n  }\n}"
+            },
+            {
+              "name": "200 - Hasil testdata/events_mixed.csv (7 baris: 3 sukses, 4 gagal)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/import-jobs/{{importJobId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "import-jobs",
+                    "{{importJobId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Status job berhasil diambil\",\n  \"data\": {\n    \"id\": \"7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2918\",\n    \"file_name\": \"events_mixed.csv\",\n    \"status\": \"completed\",\n    \"total_rows\": 7,\n    \"success_rows\": 3,\n    \"failed_rows\": 4,\n    \"errors\": [\n      {\n        \"row\": 3,\n        \"field\": \"start_at\",\n        \"message\": \"harus di masa depan\"\n      },\n      {\n        \"row\": 4,\n        \"field\": \"quota\",\n        \"message\": \"harus bilangan bulat 1-10000\"\n      },\n      {\n        \"row\": 5,\n        \"field\": \"price\",\n        \"message\": \"wajib diisi, angka minimal 0 dengan maksimal 2 desimal\"\n      },\n      {\n        \"row\": 7,\n        \"field\": \"row\",\n        \"message\": \"jumlah kolom harus 7 (ditemukan 6)\"\n      }\n    ],\n    \"created_at\": \"2026-11-25T12:40:00Z\",\n    \"started_at\": \"2026-11-25T12:40:01Z\",\n    \"finished_at\": \"2026-11-25T12:40:02Z\"\n  }\n}"
+            },
+            {
+              "name": "200 - Sedang diproses (finished_at null, hitungan masih naik)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/import-jobs/{{importJobId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "import-jobs",
+                    "{{importJobId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Status job berhasil diambil\",\n  \"data\": {\n    \"id\": \"7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2918\",\n    \"file_name\": \"events-desember.csv\",\n    \"status\": \"processing\",\n    \"total_rows\": 40,\n    \"success_rows\": 38,\n    \"failed_rows\": 2,\n    \"errors\": [\n      {\n        \"row\": 15,\n        \"field\": \"start_at\",\n        \"message\": \"harus di masa depan\"\n      }\n    ],\n    \"created_at\": \"2026-11-25T12:40:00Z\",\n    \"started_at\": \"2026-11-25T12:40:01Z\",\n    \"finished_at\": null\n  }\n}"
+            },
+            {
+              "name": "200 - Menunggu di antrean (started_at dan finished_at null)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/import-jobs/{{importJobId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "import-jobs",
+                    "{{importJobId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Status job berhasil diambil\",\n  \"data\": {\n    \"id\": \"7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2918\",\n    \"file_name\": \"events-desember.csv\",\n    \"status\": \"queued\",\n    \"total_rows\": 0,\n    \"success_rows\": 0,\n    \"failed_rows\": 0,\n    \"errors\": [],\n    \"created_at\": \"2026-11-25T12:40:00Z\",\n    \"started_at\": null,\n    \"finished_at\": null\n  }\n}"
+            },
+            {
+              "name": "200 - Gagal: header salah (testdata/events_bad_header.csv)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/import-jobs/{{importJobId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "import-jobs",
+                    "{{importJobId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Status job berhasil diambil\",\n  \"data\": {\n    \"id\": \"7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2918\",\n    \"file_name\": \"events_bad_header.csv\",\n    \"status\": \"failed\",\n    \"total_rows\": 0,\n    \"success_rows\": 0,\n    \"failed_rows\": 0,\n    \"errors\": [\n      {\n        \"row\": 0,\n        \"field\": \"file\",\n        \"message\": \"header CSV harus: name,description,venue,start_at,end_at,price,quota\"\n      }\n    ],\n    \"created_at\": \"2026-11-25T12:40:00Z\",\n    \"started_at\": \"2026-11-25T12:40:01Z\",\n    \"finished_at\": \"2026-11-25T12:40:01Z\"\n  }\n}"
+            },
+            {
+              "name": "200 - Gagal: dihentikan karena aplikasi restart",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/import-jobs/{{importJobId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "import-jobs",
+                    "{{importJobId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Status job berhasil diambil\",\n  \"data\": {\n    \"id\": \"7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2918\",\n    \"file_name\": \"events-desember.csv\",\n    \"status\": \"failed\",\n    \"total_rows\": 0,\n    \"success_rows\": 0,\n    \"failed_rows\": 0,\n    \"errors\": [\n      {\n        \"row\": 0,\n        \"field\": \"file\",\n        \"message\": \"dihentikan karena aplikasi restart\"\n      }\n    ],\n    \"created_at\": \"2026-11-25T12:40:00Z\",\n    \"started_at\": null,\n    \"finished_at\": \"2026-11-25T12:50:00Z\"\n  }\n}"
+            },
+            {
+              "name": "400 - ID bukan UUID",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/import-jobs/bukan-uuid",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "import-jobs",
+                    "bukan-uuid"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"ID tidak valid\",\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"details\": [\n      {\n        \"field\": \"id\",\n        \"message\": \"harus berupa UUID\"\n      }\n    ]\n  }\n}"
+            },
+            {
+              "name": "401 - Tanpa token",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/import-jobs/{{importJobId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "import-jobs",
+                    "{{importJobId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Token tidak valid atau sudah kedaluwarsa\",\n  \"error\": {\n    \"code\": \"UNAUTHORIZED\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "403 - Bukan admin (customer)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/import-jobs/{{importJobId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "import-jobs",
+                    "{{importJobId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Anda tidak memiliki akses ke resource ini\",\n  \"error\": {\n    \"code\": \"FORBIDDEN\",\n    \"details\": []\n  }\n}"
+            },
+            {
+              "name": "404 - Job tidak ada",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/import-jobs/9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "import-jobs",
+                    "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Import job tidak ditemukan\",\n  \"error\": {\n    \"code\": \"NOT_FOUND\",\n    \"details\": []\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Akun customer (khusus customer, jalankan paling akhir)",
+      "description": "Kelola akun customer sendiri (PUT, PATCH, DELETE). Jalankan PALING AKHIR: setelah akun dihapus, token customer tidak berlaku lagi. Akun yang sudah punya order atau jejak audit tidak bisa dihapus (409).",
       "item": [
         {
           "name": "PUT /users/me",
@@ -2481,7 +5512,7 @@
                 }
               }
             },
-            "description": "Ganti SELURUH data profil milik sendiri (customer). PUT = mengganti penuh, jadi name DAN email wajib dikirim. Admin mendapat 403."
+            "description": "Ganti SELURUH data profil milik sendiri (customer). PUT = mengganti penuh, jadi name DAN email wajib dikirim. Admin mendapat 403.\n\n---\n### Detail\n\n**Akses:** Customer (akun sendiri)\n\n**Header request:**\n- `Authorization: Bearer <token>`\n- `Content-Type: application/json`\n\n**Body (JSON):**\n\n| Field | Tipe | Wajib | Aturan |\n|---|---|---|---|\n| name | string | Ya | 3-100 karakter |\n| email | string | Ya | format valid, belum dipakai akun lain |\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Berhasil\n- `400` Data tidak valid\n- `401` Tanpa token\n- `403` Admin tidak boleh\n- `409` Email sudah dipakai akun lain"
           },
           "event": [
             {
@@ -2803,7 +5834,7 @@
                 }
               }
             },
-            "description": "Ganti password milik sendiri (customer). PATCH = ubah sebagian data (hanya password). Wajib menyertakan password saat ini.\n\nTest otomatis menukar {{customerPassword}} dan {{customerNewPassword}} setelah sukses, sehingga collection bisa dijalankan berulang."
+            "description": "Ganti password milik sendiri (customer). PATCH = ubah sebagian data (hanya password). Wajib menyertakan password saat ini.\n\nTest otomatis menukar {{customerPassword}} dan {{customerNewPassword}} setelah sukses, sehingga collection bisa dijalankan berulang.\n\n---\n### Detail\n\n**Akses:** Customer (akun sendiri)\n\n**Header request:**\n- `Authorization: Bearer <token>`\n- `Content-Type: application/json`\n\n**Body (JSON):**\n\n| Field | Tipe | Wajib | Aturan |\n|---|---|---|---|\n| current_password | string | Ya | password saat ini |\n| new_password | string | Ya | 8-72 karakter, minimal satu huruf dan satu angka, berbeda dari password saat ini |\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Berhasil\n- `400` Password saat ini salah\n- `400` Password baru lemah\n- `401` Tanpa token\n- `403` Admin tidak boleh"
           },
           "event": [
             {
@@ -3119,7 +6150,7 @@
                 }
               ]
             },
-            "description": "Hapus akun milik sendiri (customer). Tanpa body. Akun yang sudah punya order atau jejak audit log tidak bisa dihapus (409) karena datanya masih dirujuk tabel lain.\n\nJalankan paling akhir: setelah akun terhapus, token customer tidak berlaku lagi. Run berikutnya akan mendaftarkan akun baru otomatis."
+            "description": "Hapus akun milik sendiri (customer). Tanpa body. Akun yang sudah punya order atau jejak audit log tidak bisa dihapus (409) karena datanya masih dirujuk tabel lain.\n\nJalankan paling akhir: setelah akun terhapus, token customer tidak berlaku lagi. Run berikutnya akan mendaftarkan akun baru otomatis.\n\n---\n### Detail\n\n**Akses:** Customer (akun sendiri)\n\n**Header request:**\n- `Authorization: Bearer <token>`\n\n**Body:** tidak ada\n\n**Response yang terdokumentasi** (lihat tab Examples):\n- `200` Berhasil\n- `401` Tanpa token / akun sudah terhapus\n- `403` Admin tidak boleh\n- `409` Punya riwayat order"
           },
           "event": [
             {
@@ -3295,62 +6326,98 @@
     {
       "key": "baseUrl",
       "value": "http://localhost:8000",
-      "type": "string"
+      "type": "string",
+      "description": "Alamat server API. Sesuaikan port dengan PORT di file .env."
     },
     {
       "key": "adminEmail",
       "value": "admin@example.com",
-      "type": "string"
+      "type": "string",
+      "description": "Email akun admin. Harus sama dengan ADMIN_EMAIL di .env."
     },
     {
       "key": "adminPassword",
       "value": "Admin12345",
-      "type": "string"
+      "type": "string",
+      "description": "Password akun admin. Harus sama dengan ADMIN_PASSWORD di .env."
     },
     {
       "key": "customerEmail",
       "value": "budi@example.com",
-      "type": "string"
+      "type": "string",
+      "description": "Email akun customer uji (didaftarkan oleh request Register)."
     },
     {
       "key": "customerPassword",
       "value": "Rahasia123",
-      "type": "string"
+      "type": "string",
+      "description": "Password customer saat ini. Ditukar otomatis dengan customerNewPassword setelah ganti password berhasil."
     },
     {
       "key": "customerNewPassword",
       "value": "Rahasia456",
-      "type": "string"
+      "type": "string",
+      "description": "Password pengganti untuk uji PATCH /users/me/password. Ditukar otomatis dengan customerPassword."
     },
     {
       "key": "adminToken",
       "value": "",
-      "type": "string"
+      "type": "string",
+      "description": "DIISI OTOMATIS oleh login admin. Jangan diisi manual."
     },
     {
       "key": "customerToken",
       "value": "",
-      "type": "string"
+      "type": "string",
+      "description": "DIISI OTOMATIS oleh login customer. Jangan diisi manual."
     },
     {
       "key": "eventId",
       "value": "",
-      "type": "string"
+      "type": "string",
+      "description": "DIISI OTOMATIS oleh POST /events (folder Events)."
     },
     {
       "key": "eventVersion",
       "value": "",
-      "type": "string"
+      "type": "string",
+      "description": "DIISI OTOMATIS: version terakhir event, diperbarui oleh create, update, dan publish."
     },
     {
       "key": "startAt",
       "value": "",
-      "type": "string"
+      "type": "string",
+      "description": "DIISI OTOMATIS oleh pre-request POST /events: 30 hari dari sekarang."
     },
     {
       "key": "endAt",
       "value": "",
-      "type": "string"
+      "type": "string",
+      "description": "DIISI OTOMATIS oleh pre-request POST /events: startAt + 3 jam."
+    },
+    {
+      "key": "orderEventId",
+      "value": "",
+      "type": "string",
+      "description": "ID event published yang dipesan oleh POST /orders. ISI dengan event milikmu agar tidak ada event otomatis; kosongkan untuk dibuatkan satu event demo (sekali)."
+    },
+    {
+      "key": "orderId",
+      "value": "",
+      "type": "string",
+      "description": "DIISI OTOMATIS oleh POST /orders."
+    },
+    {
+      "key": "idempotencyKey",
+      "value": "",
+      "type": "string",
+      "description": "DIISI OTOMATIS: UUID baru tiap POST /orders dikirim. Ganti dengan teks tetap hanya untuk menguji replay."
+    },
+    {
+      "key": "importJobId",
+      "value": "",
+      "type": "string",
+      "description": "DIISI OTOMATIS oleh POST /events/import (job_id), dipakai GET /import-jobs/{id}."
     }
   ]
 }
