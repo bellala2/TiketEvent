@@ -63,8 +63,9 @@ func run() error {
 	idemRepo := repository.NewIdempotencyRepository(db)
 	importRepo := repository.NewImportJobRepository(db)
 	txManager := repository.NewTxManager(db)
+	refreshRepo := repository.NewRefreshTokenRepository(db)
 
-	authSvc := service.NewAuthService(userRepo, tokens)
+	authSvc := service.NewAuthService(userRepo, tokens).WithRefreshTokens(refreshRepo, 7*24*time.Hour)
 	authHandler := handler.NewAuthHandler(authSvc)
 
 	accountSvc := service.NewAccountService(userRepo)
@@ -105,6 +106,7 @@ func run() error {
 	adminOnly := middleware.RequireRole(model.RoleAdmin)
 	customerOnly := middleware.RequireRole(model.RoleCustomer)
 	loginRateLimiter := middleware.NewRateLimiter(5, time.Minute, clk)
+	refreshRateLimiter := middleware.NewRateLimiter(30, time.Minute, clk)
 
 	// ---- Routing ----
 	r := chi.NewRouter()
@@ -134,6 +136,7 @@ func run() error {
 			r.With(loginRateLimiter.Middleware).Post("/login", authHandler.Login)
 			//			r.Post("/login", authHandler.Login)
 			r.With(authRequired).Get("/me", authHandler.Me)
+			r.With(refreshRateLimiter.Middleware).Post("/refresh", authHandler.Refresh)
 		})
 
 		r.Route("/events", func(r chi.Router) {
