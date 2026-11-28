@@ -10,13 +10,18 @@ import (
 	"github.com/bellala2/TiketEvent/internal/service"
 )
 
-type HealthHandler struct {
-	db            *sql.DB
-	queueCapacity int
+// QueueStatter dipenuhi ImportService: jumlah job yang menunggu dan kapasitas antrean.
+type QueueStatter interface {
+	QueueStats() (waiting, capacity int)
 }
 
-func NewHealthHandler(db *sql.DB, queueCapacity int) *HealthHandler {
-	return &HealthHandler{db: db, queueCapacity: queueCapacity}
+type HealthHandler struct {
+	db    *sql.DB
+	queue QueueStatter
+}
+
+func NewHealthHandler(db *sql.DB, queue QueueStatter) *HealthHandler {
+	return &HealthHandler{db: db, queue: queue}
 }
 
 // Check menjawab GET /health.
@@ -29,9 +34,10 @@ func (h *HealthHandler) Check(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	waiting, capacity := h.queue.QueueStats()
 	response.WriteSuccess(w, http.StatusOK, "Service sehat", map[string]any{
-		"status":   "up",
-		"database": "up",
-		"import_queue": map[string]int{"waiting": 0, "capacity": h.queueCapacity},
+		"status":       "up",
+		"database":     "up",
+		"import_queue": map[string]int{"waiting": waiting, "capacity": capacity},
 	}, nil)
 }
