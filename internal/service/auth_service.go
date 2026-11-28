@@ -31,6 +31,8 @@ var errInvalidCredentials = NewError(CodeUnauthorized, "Email atau password sala
 type AuthService struct {
 	users  UserRepository
 	tokens *TokenManager
+	refresh  RefreshTokenStore
+	refreshTTL time.Duration
 }
 
 func NewAuthService(users UserRepository, tokens *TokenManager) *AuthService {
@@ -99,9 +101,14 @@ func (s *AuthService) Login(ctx context.Context, req model.LoginRequest) (*model
 	if err != nil {
 		return nil, err
 	}
+	refresh, err := s.issueRefresh(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
 
 	return &model.LoginResponse{
 		AccessToken: token,
+		RefreshToken: refresh,
 		TokenType:   "Bearer",
 		ExpiresIn:   int(s.tokens.TTL().Seconds()),
 		User:        toUserResponse(user),
