@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	maxTicketsPerCustomer = 5                // batas tiket per customer per event
-	orderPaymentWindow    = 15 * time.Minute // batas waktu bayar
+	maxTicketsPerCustomer = 5
+	orderPaymentWindow    = 15 * time.Minute //buat bayar
 )
 
 var errOrderGone = NewError(CodeNotFound, "Order tidak ditemukan")
@@ -101,7 +101,7 @@ func validateCreateOrder(req model.CreateOrderRequest) (string, int, error) {
 		details = append(details, model.FieldError{Field: "event_id", Message: "wajib diisi, harus berupa UUID"})
 	}
 	if req.Quantity < 1 || req.Quantity > maxTicketsPerCustomer {
-		details = append(details, model.FieldError{Field: "quantity", Message: "harus bilangan bulat 1-5"})
+		details = append(details, model.FieldError{Field: "quantity", Message: "maximal pembelian tiket nya adalah 5"})
 	}
 	if len(details) > 0 {
 		return "", 0, NewValidationError("Validasi gagal", details...)
@@ -109,8 +109,6 @@ func validateCreateOrder(req model.CreateOrderRequest) (string, int, error) {
 	return id.String(), req.Quantity, nil
 }
 
-// requestHash = SHA-256 dari request yang sudah dinormalisasi, jadi spasi atau urutan
-// key JSON yang berbeda tidak dianggap "body berbeda".
 func requestHash(eventID string, qty int) (string, error) {
 	b, err := json.Marshal(model.CreateOrderRequest{EventID: eventID, Quantity: qty})
 	if err != nil {
@@ -120,10 +118,7 @@ func requestHash(eventID string, qty int) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// Create memesan tiket. Mengembalikan (order, replayed, error).
-// replayed=true berarti ini jawaban ulang dari request yang sama sebelumnya.
 func (s *OrderService) Create(ctx context.Context, userID, key string, req model.CreateOrderRequest) (*model.Order, bool, error) {
-	// 1) Validasi dulu. Request yang gagal validasi TIDAK memakai key.
 	eventID, qty, err := validateCreateOrder(req)
 	if err != nil {
 		return nil, false, err
@@ -133,7 +128,6 @@ func (s *OrderService) Create(ctx context.Context, userID, key string, req model
 		return nil, false, err
 	}
 
-	// 2) Klaim key (di luar transaksi order). Kalah = key sudah ada.
 	claimed, err := s.keys.Claim(ctx, userID, key, hash)
 	if err != nil {
 		return nil, false, err
@@ -142,7 +136,6 @@ func (s *OrderService) Create(ctx context.Context, userID, key string, req model
 		return s.replay(ctx, userID, key, hash)
 	}
 
-	// 3) Buat order. Kalau gagal, lepas klaim supaya bisa dicoba ulang dengan key yang sama.
 	order, err := s.createOrder(ctx, userID, key, eventID, qty)
 	if err != nil {
 		_ = s.keys.Release(context.WithoutCancel(ctx), userID, key)
@@ -155,7 +148,6 @@ func (s *OrderService) replay(ctx context.Context, userID, key, hash string) (*m
 	rec, err := s.keys.Get(ctx, userID, key)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
-			// Klaim baru saja dilepas karena request pertama gagal: minta client mengulang.
 			return nil, false, NewError(CodeRequestInProgress, "Request dengan Idempotency-Key yang sama baru saja diproses, silakan coba lagi")
 		}
 		return nil, false, err
@@ -176,7 +168,6 @@ func (s *OrderService) replay(ctx context.Context, userID, key, hash string) (*m
 func (s *OrderService) createOrder(ctx context.Context, userID, key, eventID string, qty int) (*model.Order, error) {
 	var created *model.Order
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
-		// a) Serialkan request dari customer yang sama (menjaga batas 5 tiket).
 		if err := s.orders.LockCustomer(ctx, userID); err != nil {
 			if errors.Is(err, repository.ErrNotFound) {
 				return NewError(CodeUnauthorized, "Token tidak valid atau sudah kedaluwarsa")
@@ -184,15 +175,12 @@ func (s *OrderService) createOrder(ctx context.Context, userID, key, eventID str
 			return err
 		}
 
-		// b) Kurangi stok secara atomik. Gagal = 404 / INVALID_STATE / INSUFFICIENT_QUOTA.
 		now := s.clock.Now()
 		res, err := s.stock.ReserveTickets(ctx, eventID, qty, now)
 		if err != nil {
 			return mapReserveErr(err)
 		}
 
-		// c) Batas 5 tiket. Kalau terlewati, mengembalikan error membatalkan transaksi,
-		//    termasuk pengurangan stok di langkah b.
 		active, err := s.orders.ActiveTickets(ctx, userID, eventID)
 		if err != nil {
 			return err
@@ -202,7 +190,6 @@ func (s *OrderService) createOrder(ctx context.Context, userID, key, eventID str
 				"Total tiket Anda untuk event ini akan melebihi %d (saat ini %d tiket)", maxTicketsPerCustomer, active))
 		}
 
-		// d) Simpan order, audit log, dan stempel idempotency dalam transaksi yang sama.
 		order := &model.Order{
 			UserID:    userID,
 			Event:     model.OrderEvent{ID: eventID},
@@ -228,8 +215,6 @@ func (s *OrderService) createOrder(ctx context.Context, userID, key, eventID str
 	return created, nil
 }
 
-// Pay mensimulasikan pembayaran. Baris order dikunci, jadi bayar dan expire pada
-// order yang sama tidak bisa sama-sama menang.
 func (s *OrderService) Pay(ctx context.Context, userID, id string) (*model.Order, error) {
 	var paid *model.Order
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
@@ -238,7 +223,7 @@ func (s *OrderService) Pay(ctx context.Context, userID, id string) (*model.Order
 			return mapOrderErr(err)
 		}
 		if current.UserID != userID {
-			return errOrderGone // order orang lain = 404, bukan 403
+			return errOrderGone
 		}
 		if current.Status != model.OrderStatusPending {
 			return NewError(CodeInvalidState, fmt.Sprintf("Order tidak dapat dibayar karena berstatus %s", current.Status))
@@ -264,13 +249,10 @@ func (s *OrderService) Pay(ctx context.Context, userID, id string) (*model.Order
 	return paid, nil
 }
 
-// Cancel membatalkan order (pending atau paid) selama event belum dimulai,
-// lalu mengembalikan tiketnya. Karena perpindahan status dijaga kunci baris,
-// pengembalian tiket terjadi TEPAT SATU KALI.
 func (s *OrderService) Cancel(ctx context.Context, userID, id string) (*model.Order, error) {
 	var cancelled *model.Order
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
-		peek, err := s.orders.GetByID(ctx, id) // tanpa kunci: hanya untuk tahu event_id
+		peek, err := s.orders.GetByID(ctx, id)
 		if err != nil {
 			return mapOrderErr(err)
 		}
@@ -278,13 +260,11 @@ func (s *OrderService) Cancel(ctx context.Context, userID, id string) (*model.Or
 			return errOrderGone
 		}
 
-		// Urutan kunci SELALU event lebih dulu, baru order (sama seperti pembatalan event),
-		// supaya dua proses ini tidak saling menunggu selamanya (deadlock).
 		event, err := s.stock.GetByIDForUpdate(ctx, peek.Event.ID)
 		if err != nil {
 			return mapOrderErr(err)
 		}
-		current, err := s.orders.GetByIDForUpdate(ctx, id) // baca ulang SETELAH dikunci
+		current, err := s.orders.GetByIDForUpdate(ctx, id)
 		if err != nil {
 			return mapOrderErr(err)
 		}
@@ -321,7 +301,7 @@ var validOrderStatus = map[string]bool{
 	model.OrderStatusCancelled: true, model.OrderStatusExpired: true,
 }
 
-// List: customer hanya melihat order miliknya; admin melihat semua dan boleh memfilter user_id.
+// get all
 func (s *OrderService) List(ctx context.Context, userID, role string, q model.OrderQuery) ([]model.Order, *model.Meta, error) {
 	var details []model.FieldError
 	f := model.OrderFilter{Limit: q.Limit, Offset: (q.Page - 1) * q.Limit}
@@ -349,7 +329,7 @@ func (s *OrderService) List(ctx context.Context, userID, role string, q model.Or
 			}
 		}
 	} else {
-		f.UserID = userID // parameter user_id dari customer diabaikan
+		f.UserID = userID
 	}
 	if len(details) > 0 {
 		return nil, nil, NewValidationError("Parameter query tidak valid", details...)
@@ -362,7 +342,7 @@ func (s *OrderService) List(ctx context.Context, userID, role string, q model.Or
 	return orders, newMeta(q.Page, q.Limit, total), nil
 }
 
-// Get: order milik customer lain dijawab 404 (bukan 403) agar keberadaannya tidak bocor.
+// get by id
 func (s *OrderService) Get(ctx context.Context, userID, role, id string) (*model.Order, error) {
 	o, err := s.orders.GetByID(ctx, id)
 	if err != nil {
