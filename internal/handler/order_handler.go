@@ -26,7 +26,6 @@ func NewOrderHandler(svc orderService) *OrderHandler {
 	return &OrderHandler{svc: svc}
 }
 
-// Create menjawab POST /orders (customer). Header Idempotency-Key WAJIB.
 func (h *OrderHandler) Create(w http.ResponseWriter, r *http.Request) {
 	user, ok := requireUser(w, r)
 	if !ok {
@@ -52,12 +51,13 @@ func (h *OrderHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if replayed {
-		w.Header().Set("Idempotent-Replayed", "true") // harus sebelum WriteHeader
+		w.Header().Set("Idempotent-Replayed", "true")
 	}
 	response.WriteSuccess(w, http.StatusCreated, "Order berhasil dibuat, selesaikan pembayaran sebelum batas waktu", order, nil)
 }
 
-// List menjawab GET /orders (customer: miliknya, admin: semua).
+//Get all
+
 func (h *OrderHandler) List(w http.ResponseWriter, r *http.Request) {
 	user, ok := requireUser(w, r)
 	if !ok {

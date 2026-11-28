@@ -25,6 +25,17 @@ func NewAuthHandler(svc authService) *AuthHandler {
 }
 
 // Register menjawab POST /auth/register.
+// @Summary      Registrasi akun baru
+// @Description  Mendaftarkan pengguna baru dengan role customer
+// @Tags         Auth
+// @Accept       json
+// @Produce      json
+// @Param        request body model.RegisterRequest true "Data Registrasi"
+// @Success      201 {object} object
+// @Failure      400 {object} object
+// @Failure      409 {object} object
+// @Router       /auth/register [post]
+
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	var req model.RegisterRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -40,7 +51,16 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	response.WriteSuccess(w, http.StatusCreated, "Registrasi berhasil", user, nil)
 }
 
-// Login menjawab POST /auth/login.
+// @Summary      Login pengguna
+// @Description  Masuk ke sistem menggunakan email dan password
+// @Tags         Auth
+// @Accept       json
+// @Produce      json
+// @Param        request body model.LoginRequest true "Kredensial Login"
+// @Success      200 {object} object
+// @Failure      400 {object} object
+// @Failure      401 {object} object
+// @Router       /api/v1/auth/login [post]
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var req model.LoginRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -57,6 +77,15 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 }
 
 // Me menjawab GET /auth/me. Harus lewat middleware Authenticate.
+// @Summary      Profil pengguna saat ini
+// @Description  Mengambil data profil pengguna yang sedang login berdasarkan token JWT
+// @Tags         Auth
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} object
+// @Failure      401 {object} object
+// @Router       /auth/me [get]
+
 func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	authUser, ok := middleware.UserFromContext(r.Context())
 	if !ok {
