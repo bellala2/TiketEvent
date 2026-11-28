@@ -1,0 +1,6 @@
+name,description,venue,start_at,end_at,price,quota
+Konser Musik Indie,Festival musik indie akhir pekan,Stadion Terbuka,2027-04-10T12:00:00Z,2027-04-10T15:00:00Z,75000,500
+Konser Rock Surabaya,Panggung megah band rock legendaris,GOR Sidoarjo,2027-04-15T13:00:00Z,2027-04-15T16:30:00Z,120000,300
+Konser Jazz Malam Minggu,Pertunjukan jazz akustik santai,Taman Kota,2027-04-20T11:00:00Z,2027-04-20T14:00:00Z,50000,150
+Konser Amal Kemanusiaan,Konser amal untuk galang dana,Gedung Kesenian,2027-04-25T10:00:00Z,2027-04-25T13:00:00Z,0,1000
+Konser Tutup Tahun Musik,Pesta penutup tahun meriah,Lapangan Utama,2027-12-31T11:00:00Z,2027-12-31T17:00:00Z,250000,2000

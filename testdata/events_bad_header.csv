@@ -1,0 +1,4 @@
+@'
+nama,deskripsi,lokasi,mulai,selesai,harga,kuota
+Golang Meetup,Contoh,Aula,2099-01-10T02:00:00Z,2099-01-10T05:00:00Z,50000,80
+'@ | Set-Content -Encoding utf8 testdata\events_bad_header.csv

@@ -1,0 +1,6 @@
+name,description,venue,start_at,end_at,price,quota
+Konser Valid Satu,Baris valid,Aula A,2099-04-10T12:00:00Z,2099-04-10T15:00:00Z,75000,500
+Konser Start Lewat,start_at di masa lalu,Aula B,2020-01-01T12:00:00Z,2020-01-01T15:00:00Z,50000,100
+Konser Valid Dua,,Aula C,2099-05-10T12:00:00Z,2099-05-10T15:00:00Z,0,1000
+Konser Kuota Salah,quota di luar 1-10000,Aula D,2099-06-10T12:00:00Z,2099-06-10T15:00:00Z,50000,20000
+Konser Valid Tiga,Baris valid,Aula E,2099-07-10T12:00:00Z,2099-07-10T15:00:00Z,120000.50,300
