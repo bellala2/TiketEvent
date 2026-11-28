@@ -2,14 +2,13 @@
 
 REST API penjualan tiket event (Go + PostgreSQL). Admin membuat dan menerbitkan event dengan kuota terbatas, customer memesan tiket lalu membayar dalam 15 menit.
 
-> DRAFT: bagian "Strategi konkurensi" dan "Asumsi" ditulis dari membaca kode. Baca ulang, cocokkan dengan kode kamu, dan tulis ulang dengan kata-katamu sendiri. Bagian ini akan ditanyakan saat review.
-
 ## 1. Menjalankan aplikasi dari nol
 
 Prasyarat: Go (sesuai `go.mod`), Docker.
 
 ```bash
 cp .env.example .env          # lalu ubah JWT_SECRET (min. 16 karakter), ADMIN_EMAIL, ADMIN_PASSWORD
+                              # (user/password PostgreSQL default: postgres/postgres, bisa diganti lewat POSTGRES_USER/POSTGRES_PASSWORD di .env)
 make db-up                    # PostgreSQL 15 di localhost:5432
 make migrate-up               # menjalankan migrations/*.up.sql
 make run                      # server di http://localhost:8000
@@ -90,8 +89,20 @@ Syarat dicek di `WHERE` pada saat yang sama dengan pengurangannya. Kalau dua req
 
 ## 6. Asumsi, keputusan desain, dan bagian yang belum selesai
 
-TODO (isi sendiri dengan jujur sebelum dikumpulkan), misalnya:
-- Pembayaran disimulasikan (tanpa payment gateway).
-- Endpoint tambahan di luar brief: `/users/me` (update profil, ganti password, hapus akun).
-- Bagian bonus (Redis, rate limit, refresh token, slog, OpenAPI/CI): belum / sudah dikerjakan?
-- Keterbatasan yang kamu tahu.
+**Asumsi dan keputusan desain**
+- Pembayaran disimulasikan: `POST /orders/{id}/pay` langsung mengubah status menjadi `paid` (tanpa payment gateway).
+- Order `expired` hanya diubah oleh worker (tiap 30 detik, maks. 100 order per batch). Selama belum diproses worker, order yang lewat `expires_at` tetap tidak bisa dibayar: `Pay` memeriksa `expires_at` sendiri.
+- Hanya customer yang boleh membuat, membayar, dan membatalkan order; admin hanya boleh melihat (sesuai tabel hak akses di brief).
+- Event `draft`/`cancelled` dianggap tidak ada (404) bagi publik dan customer, termasuk saat membuat order.
+- Idempotency-Key dibatasi per user (primary key `(user_id, key)`). Data key lebih dari 24 jam boleh dihapus, tetapi belum ada job pembersihnya.
+- Rate limit login disimpan di memori per instance (5 percobaan per menit per IP). Kalau dijalankan lebih dari satu instance, hitungannya tidak dibagi.
+- Endpoint tambahan di luar brief: `PUT /users/me`, `PATCH /users/me/password`, `DELETE /users/me` (khusus customer). Akun yang masih punya order tidak bisa dihapus (foreign key).
+- Dokumentasi interaktif: `GET /swagger/` (membaca `openapi.yaml`).
+
+**Bonus**
+- Selesai: rate limiting login, structured logging (`log/slog` + request ID), dokumentasi OpenAPI/Swagger, pipeline CI (gofmt, vet, test dengan PostgreSQL, golangci-lint).
+- Belum dikerjakan: cache Redis untuk `GET /events` dan `GET /events/{id}`, serta refresh token (`POST /auth/refresh`).
+
+**Keterbatasan yang diketahui**
+- Idempotency key yang "tergantung" (proses mati tepat setelah klaim, sebelum selesai) akan terus menjawab `409 REQUEST_IN_PROGRESS` sampai datanya dibersihkan.
+- Worker expiry memproses batch dengan batas waktu 20 detik per putaran; backlog sangat besar diselesaikan bertahap pada putaran berikutnya.
