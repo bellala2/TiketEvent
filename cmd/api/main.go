@@ -50,7 +50,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			slog.Error("gagal menutup koneksi database", "error", err)
+		}
+	}()
 
 	// ---- Wiring: repository -> service -> handler ----
 	clk := clock.System{}

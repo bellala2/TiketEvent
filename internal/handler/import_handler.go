@@ -56,7 +56,9 @@ func (h *ImportHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		response.WriteError(w, fileError("wajib diisi (form-data dengan field file)"))
 		return
 	}
-	defer file.Close()
+	defer func() {
+		_ = file.Close()
+	}()
 
 	data, err := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
 	if err != nil {
