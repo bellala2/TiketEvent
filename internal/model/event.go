@@ -38,18 +38,18 @@ type EventRequest struct {
 	Version     int         `json:"version"` //put
 }
 
-//dataa masuuk
+// dataa masuuk
 type CancelEventRequest struct {
 	Reason string `json:"reason"`
 }
 
-//data keluar
+// data keluar
 type CancelEventResult struct {
 	Event           Event `json:"event"`
 	CancelledOrders int   `json:"cancelled_orders"`
 }
 
-//data mentah dari URL
+// data mentah dari URL
 type EventQuery struct {
 	Page      int
 	Limit     int
@@ -61,7 +61,7 @@ type EventQuery struct {
 	Order     string
 }
 
-//sudah divalidasi
+// sudah divalidasi
 type EventFilter struct {
 	Search    string
 	Status    string

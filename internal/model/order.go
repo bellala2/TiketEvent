@@ -12,15 +12,12 @@ const (
 	OrderStatusExpired   = "expired"
 )
 
-// OrderEvent adalah ringkasan event yang dibawa di dalam objek order.
 type OrderEvent struct {
 	ID      string    `json:"id"`
 	Name    string    `json:"name"`
 	StartAt time.Time `json:"start_at"`
 }
 
-// Order adalah objek order yang dipakai di SEMUA response order.
-// PaidAt dan CancelledAt berupa pointer supaya bisa null di JSON.
 type Order struct {
 	ID          string      `json:"id"`
 	UserID      string      `json:"user_id"`
@@ -36,13 +33,11 @@ type Order struct {
 	UpdatedAt   time.Time   `json:"updated_at"`
 }
 
-// CreateOrderRequest: body POST /orders.
 type CreateOrderRequest struct {
 	EventID  string `json:"event_id"`
 	Quantity int    `json:"quantity"`
 }
 
-// OrderQuery: query parameter mentah GET /orders.
 type OrderQuery struct {
 	Page    int
 	Limit   int
@@ -51,7 +46,6 @@ type OrderQuery struct {
 	UserID  string
 }
 
-// OrderFilter: versi yang sudah divalidasi untuk repository.
 type OrderFilter struct {
 	UserID  string
 	EventID string
@@ -60,8 +54,6 @@ type OrderFilter struct {
 	Offset  int
 }
 
-// IdempotencyRecord adalah satu baris tabel idempotency_keys.
-// ResponseStatus nil artinya request pertama MASIH diproses.
 type IdempotencyRecord struct {
 	RequestHash    string
 	ResponseStatus *int
