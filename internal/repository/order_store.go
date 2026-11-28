@@ -152,7 +152,9 @@ func (r *OrderRepository) List(ctx context.Context, f model.OrderFilter) ([]mode
 	if err != nil {
 		return nil, 0, fmt.Errorf("list orders: %w", err)
 	}
-	defer rows.Close()
+	defer func() {
+		_ = rows.Close()
+	}()
 
 	orders := []model.Order{}
 	for rows.Next() {
