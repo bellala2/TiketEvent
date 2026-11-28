@@ -49,7 +49,6 @@ func scanEvent(s rowScanner) (*model.Event, error) {
 	return &e, nil
 }
 
-
 func (r *EventRepository) Create(ctx context.Context, e *model.Event, createdBy string) error {
 	const query = `
 		INSERT INTO events (name, description, venue, start_at, end_at, price, quota, available, status, created_by)
