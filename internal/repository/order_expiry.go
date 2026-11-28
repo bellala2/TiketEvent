@@ -22,8 +22,8 @@ func (r *OrderRepository) LockExpired(ctx context.Context, now time.Time, limit 
 		return nil, fmt.Errorf("lock expired orders: %w", err)
 	}
 	defer func() {
-    _ = rows.Close()
-}()
+		_ = rows.Close()
+	}()
 
 	orders := []model.Order{}
 	for rows.Next() {

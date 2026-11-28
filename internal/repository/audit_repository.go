@@ -107,8 +107,8 @@ func (r *AuditRepository) List(ctx context.Context, q model.AuditQuery) ([]model
 		return nil, 0, fmt.Errorf("list audit logs: %w", err)
 	}
 	defer func() {
-    _ = rows.Close()
-}()
+		_ = rows.Close()
+	}()
 
 	logs := []model.AuditLog{}
 	for rows.Next() {

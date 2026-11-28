@@ -146,8 +146,8 @@ func (r *EventRepository) List(ctx context.Context, f model.EventFilter) ([]mode
 		return nil, 0, fmt.Errorf("list events: %w", err)
 	}
 	defer func() {
-    _ = rows.Close()
-}()
+		_ = rows.Close()
+	}()
 
 	events := []model.Event{} // bukan nil, supaya JSON-nya [] bukan null
 	for rows.Next() {
