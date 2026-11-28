@@ -15,7 +15,6 @@ type authService interface {
 	Login(ctx context.Context, req model.LoginRequest) (*model.LoginResponse, error)
 	GetMe(ctx context.Context, userID string) (*model.UserResponse, error)
 	Refresh(ctx context.Context, req model.RefreshRequest) (*model.LoginResponse, error)
-
 }
 
 type AuthHandler struct {

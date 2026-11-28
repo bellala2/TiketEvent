@@ -46,11 +46,11 @@ type RegisteredUser struct {
 }
 
 type LoginResponse struct {
-	AccessToken string       `json:"access_token"`
+	AccessToken  string       `json:"access_token"`
 	RefreshToken string       `json:"refresh_token,omitempty"`
-	TokenType   string       `json:"token_type"`
-	ExpiresIn   int          `json:"expires_in"`
-	User        UserResponse `json:"user"`
+	TokenType    string       `json:"token_type"`
+	ExpiresIn    int          `json:"expires_in"`
+	User         UserResponse `json:"user"`
 }
 
 type RefreshRequest struct {

@@ -29,9 +29,9 @@ type UserRepository interface {
 var errInvalidCredentials = NewError(CodeUnauthorized, "Email atau password salah")
 
 type AuthService struct {
-	users  UserRepository
-	tokens *TokenManager
-	refresh  RefreshTokenStore
+	users      UserRepository
+	tokens     *TokenManager
+	refresh    RefreshTokenStore
 	refreshTTL time.Duration
 }
 
@@ -107,11 +107,11 @@ func (s *AuthService) Login(ctx context.Context, req model.LoginRequest) (*model
 	}
 
 	return &model.LoginResponse{
-		AccessToken: token,
+		AccessToken:  token,
 		RefreshToken: refresh,
-		TokenType:   "Bearer",
-		ExpiresIn:   int(s.tokens.TTL().Seconds()),
-		User:        toUserResponse(user),
+		TokenType:    "Bearer",
+		ExpiresIn:    int(s.tokens.TTL().Seconds()),
+		User:         toUserResponse(user),
 	}, nil
 }
 
