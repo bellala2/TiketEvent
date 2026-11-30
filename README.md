@@ -100,8 +100,7 @@ Syarat dicek di `WHERE` pada saat yang sama dengan pengurangannya. Kalau dua req
 - Dokumentasi interaktif: `GET /swagger/` (membaca `openapi.yaml`).
 
 **Bonus**
-- Selesai: rate limiting login, structured logging (`log/slog` + request ID), dokumentasi OpenAPI/Swagger, pipeline CI (gofmt, vet, test dengan PostgreSQL, golangci-lint).
-- Belum dikerjakan: cache Redis untuk `GET /events` dan `GET /events/{id}`, serta refresh token (`POST /auth/refresh`).
+- Selesai: rate limiting login, structured logging (`log/slog` + request ID), dokumentasi OpenAPI/Swagger, pipeline CI (gofmt, vet, test dengan PostgreSQL, golangci-lint) dan refresh token (`POST /auth/refresh`).
 
 **Keterbatasan yang diketahui**
 - Idempotency key yang "tergantung" (proses mati tepat setelah klaim, sebelum selesai) akan terus menjawab `409 REQUEST_IN_PROGRESS` sampai datanya dibersihkan.

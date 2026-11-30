@@ -1,6 +1,6 @@
 swagger: "2.0"
 info:
-  title: TiketEvent API
+  title: TiketEvent
   description: Dokumentasi REST API untuk sistem pemesanan tiket event.
   version: "1.0.0"
 
@@ -52,8 +52,11 @@ paths:
 
   /api/v1/auth/login:
     post:
-      summary: Login pengguna
-      description: Masuk ke sistem menggunakan email dan password untuk mendapatkan token JWT
+      summary: Login pengguna (Customer & Admin)
+      description: |
+        Masuk ke sistem menggunakan email dan password untuk mendapatkan token JWT (berlaku 1 jam) dan refresh token.
+        - **Customer:** Gunakan akun yang didaftarkan melalui `/api/v1/auth/register`.
+        - **Admin:** Gunakan akun admin bawaan sistem (`ADMIN_EMAIL` dan `ADMIN_PASSWORD` sesuai konfigurasi server).
       tags:
         - Auth
       consumes:
@@ -68,9 +71,11 @@ paths:
             $ref: '#/definitions/LoginRequest'
       responses:
         "200":
-          description: Login berhasil
+          description: Login berhasil (mengembalikan access_token, refresh_token, dan role user)
           schema:
             type: object
+        "400":
+          description: Field email atau password kosong
         "401":
           description: Email atau password salah
 
@@ -90,6 +95,32 @@ paths:
             type: object
         "401":
           description: Unauthorized
+
+  /api/v1/auth/refresh:
+    post:
+      summary: Perbarui access token menggunakan refresh token
+      description: Menukarkan refresh token yang masih valid dengan pasangan access token dan refresh token baru (one-time use rotation). Refresh token lama otomatis hangus setelah digunakan.
+      tags:
+        - Auth
+      consumes:
+        - application/json
+      produces:
+        - application/json
+      parameters:
+        - name: request
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/RefreshTokenRequest'
+      responses:
+        "200":
+          description: Token berhasil diperbarui
+          schema:
+            type: object
+        "400":
+          description: Input tidak valid / refresh_token kosong
+        "401":
+          description: Refresh token tidak valid, kedaluwarsa, atau sudah digunakan
 
   # ==================== EVENTS ====================
   /api/v1/events:
